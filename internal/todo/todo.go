@@ -114,6 +114,10 @@ type Tool struct {
 	List *List
 }
 
+func (t *Tool) Describe(json.RawMessage) (string, tool.Kind) {
+	return "Update todo list", tool.KindThink
+}
+
 func (t *Tool) Spec() llm.ToolSpec {
 	return llm.ToolSpec{
 		Name: tool.Todo,

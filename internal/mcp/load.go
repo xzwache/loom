@@ -16,6 +16,7 @@ type Source string
 const (
 	User    Source = "user"    // ~/.config/loom/mcp.json
 	Project Source = "project" // .mcp.json in the workspace
+	Client  Source = "client"  // sent by the UI, such as an ACP client
 )
 
 // Stage is where a server failed: in its config entry, or while connecting.
@@ -72,6 +73,26 @@ func Load(userFile, projectFile string, trusted []string, env Env) (Servers, err
 	}
 	slices.Sort(found.Untrusted)
 	return found, nil
+}
+
+// Override puts a server in place of any server of the same name from the
+// config files, as the UI's own servers win. It returns the source of the
+// server it replaced, if any.
+func (s *Servers) Override(name string, cfg ServerConfig, source Source, env Env) (replaced Source, ok bool) {
+	if entry, found := s.Ready[name]; found {
+		replaced, ok = entry.Source, true
+	}
+	if bad, found := s.Invalid[name]; found {
+		replaced, ok = bad.Source, true
+	}
+	if slices.Contains(s.Untrusted, name) {
+		replaced, ok = Project, true
+	}
+	delete(s.Ready, name)
+	delete(s.Invalid, name)
+	s.Untrusted = slices.DeleteFunc(s.Untrusted, func(n string) bool { return n == name })
+	s.add(name, cfg, source, env)
+	return replaced, ok
 }
 
 func (s *Servers) add(name string, cfg ServerConfig, source Source, env Env) {

@@ -3,6 +3,7 @@ package frontend
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/xzwache/loom/internal/agent"
 	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/llm/llmtest"
+	"github.com/xzwache/loom/internal/permission"
 )
 
 func TestParseCommand(t *testing.T) {
@@ -146,4 +148,41 @@ func text(blocks []llm.Block) string {
 		}
 	}
 	return b.String()
+}
+
+func TestModeAndModelSurviveClear(t *testing.T) {
+	ui := &recorder{}
+	s := open(t, ui)
+	if err := s.SetMode(permission.ModePlan); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetModel(context.Background(), "other-model"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Prompt(context.Background(), "/clear"); err != nil {
+		t.Fatal(err)
+	}
+	if s.Mode() != permission.ModePlan || s.Model() != "other-model" {
+		t.Errorf("after /clear: mode %s, model %s; want plan and other-model", s.Mode(), s.Model())
+	}
+	if models := s.Models(); models[0] != "other-model" || !slices.Contains(models, "test-model") {
+		t.Errorf("models = %v, want the current one first, then the config's", models)
+	}
+}
+
+func TestSetModelWhilePromptRunsIsBusy(t *testing.T) {
+	ui := &recorder{}
+	s := open(t, ui, reply(llm.StopEndTurn, llm.Text{Text: "hi"}))
+	var err error
+	ui.onUpdate = func(u Update) {
+		if _, ok := u.Body.(TextDelta); ok && err == nil {
+			err = s.SetModel(context.Background(), "other-model")
+		}
+	}
+	if _, perr := s.Prompt(context.Background(), "hi"); perr != nil {
+		t.Fatal(perr)
+	}
+	if !errors.Is(err, ErrBusy) {
+		t.Errorf("SetModel during a prompt = %v, want ErrBusy", err)
+	}
 }

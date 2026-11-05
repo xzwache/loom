@@ -328,3 +328,30 @@ func TestRunTimeout(t *testing.T) {
 		t.Errorf("Run of a hanging tool = %v after %s, want an error after about 50ms", err, time.Since(start))
 	}
 }
+
+func TestClientServerWins(t *testing.T) {
+	dir := t.TempDir()
+	user := writeFile(t, dir, "user.json", `{"mcpServers": {"docs": {"command": "user-docs"}}}`)
+	project := writeFile(t, dir, "project.json", `{"mcpServers": {"git": {"command": "project-git"}}}`)
+	servers, err := Load(user, project, nil, Env{Lookup: func(string) (string, bool) { return "", false }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := Env{Lookup: func(string) (string, bool) { return "", false }}
+	if replaced, ok := servers.Override("docs", ServerConfig{Command: "client-docs"}, Client, env); !ok || replaced != User {
+		t.Errorf("Override(docs) replaced %q, %v; want user", replaced, ok)
+	}
+	if replaced, ok := servers.Override("git", ServerConfig{Command: "client-git"}, Client, env); !ok || replaced != Project {
+		t.Errorf("Override(git) replaced %q, %v; want project", replaced, ok)
+	}
+	if _, ok := servers.Override("new", ServerConfig{Command: "client-new"}, Client, env); ok {
+		t.Error("Override(new) says it replaced a server")
+	}
+
+	if got := servers.Ready["docs"]; got.Config.Command != "client-docs" || got.Source != Client {
+		t.Errorf("docs = %+v, want the client's", got)
+	}
+	if got := servers.Ready["git"]; got.Config.Command != "client-git" || len(servers.Untrusted) != 0 {
+		t.Errorf("git = %+v, untrusted %v; want the client's, trusted", got, servers.Untrusted)
+	}
+}

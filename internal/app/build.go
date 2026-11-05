@@ -163,7 +163,7 @@ func (b *builder) addHooks(context.Context) error {
 		return err
 	}
 	hook.On(hooks, policy.Hook)
-	b.policy = policy
+	b.policy, b.app.policy = policy, policy
 	hook.On(hooks, (&todo.Reminder{List: b.todos, After: b.cfg.TodoReminderTurns}).Hook)
 	return nil
 }

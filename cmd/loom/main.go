@@ -30,6 +30,7 @@ const (
 )
 
 type env struct {
+	stdin    io.Reader
 	stdout   io.Writer
 	stderr   io.Writer
 	getenv   func(string) string
@@ -45,6 +46,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], env{
+		stdin:    os.Stdin,
 		stdout:   os.Stdout,
 		stderr:   os.Stderr,
 		getenv:   os.Getenv,
@@ -64,6 +66,11 @@ func newAnthropic(cfg config.Config) llm.Model {
 }
 
 func run(ctx context.Context, args []string, e env) int {
+	// "loom acp" serves the Agent Client Protocol on stdin/stdout.
+	serveACP := len(args) > 0 && args[0] == "acp"
+	if serveACP {
+		args = args[1:]
+	}
 	fs := flag.NewFlagSet("loom", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	showVersion := fs.Bool("version", false, "print the version and exit")
@@ -89,28 +96,45 @@ func run(ctx context.Context, args []string, e env) int {
 		return exitOK
 	}
 
-	if *task == "" && !*printConfig {
+	if serveACP && (*task != "" || *jsonOut || *resume != "" || *latest || *printConfig) {
+		fmt.Fprintln(e.stderr, "loom: loom acp takes no task, -json, -resume, -continue or -print-config")
+		return exitUsage
+	}
+	if *task == "" && !*printConfig && !serveACP {
 		fmt.Fprintln(e.stderr, `loom: no task given; run loom -p "<task>"`)
 		return exitUsage
 	}
 
-	userDirs := app.UserDirs(e.getenv)
-	user := userDirs.User
-	paths := config.DefaultPaths(user, e.workdir)
-	if *configPath != "" {
-		paths = append(paths, config.File{Path: *configPath, User: true})
-	}
-
-	cfg, err := config.Load(paths, e.getenv)
-	if err == nil && (*permissionMode != "" || *taskList != "") {
+	// loadConfig reads the config for a workspace, with the flags on top.
+	loadConfig := func(workdir string) (config.Config, error) {
+		paths := config.DefaultPaths(app.UserDirs(e.getenv).User, workdir)
+		if *configPath != "" {
+			paths = append(paths, config.File{Path: *configPath, User: true})
+		}
+		cfg, err := config.Load(paths, e.getenv)
+		if err != nil || (*permissionMode == "" && *taskList == "") {
+			return cfg, err
+		}
 		if *permissionMode != "" {
 			cfg.Permissions.Mode = permission.Mode(*permissionMode)
 		}
 		if *taskList != "" {
 			cfg.Tasks.List = *taskList
 		}
-		err = cfg.Validate()
+		return cfg, cfg.Validate()
 	}
+
+	level := slog.LevelInfo
+	if *quiet {
+		level = slog.LevelWarn
+	}
+	log := slog.New(slog.NewTextHandler(e.stderr, &slog.HandlerOptions{Level: level}))
+	if serveACP {
+		runACP(ctx, loadConfig, *traceRun, log, e)
+		return exitOK
+	}
+
+	cfg, err := loadConfig(e.workdir)
 	if err != nil {
 		fmt.Fprintf(e.stderr, "loom: %v\n", err)
 		return exitError
@@ -131,10 +155,5 @@ func run(ctx context.Context, args []string, e env) int {
 		return exitError
 	}
 
-	level := slog.LevelInfo
-	if *quiet {
-		level = slog.LevelWarn
-	}
-	log := slog.New(slog.NewTextHandler(e.stderr, &slog.HandlerOptions{Level: level}))
 	return runHeadless(ctx, cfg, headlessOptions{task: *task, jsonOut: *jsonOut, trace: *traceRun, resume: *resume, latest: *latest}, log, e)
 }

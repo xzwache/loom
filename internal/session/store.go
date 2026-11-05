@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -72,10 +73,12 @@ func (s *FileStore) Save(_ context.Context, c Session) error {
 	if !validID.MatchString(c.ID) {
 		return fmt.Errorf("invalid session id %q", c.ID)
 	}
+
 	data, err := json.Marshal(c)
 	if err != nil {
 		return fmt.Errorf("save session: %w", err)
 	}
+
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return fmt.Errorf("save session: %w", err)
 	}
@@ -83,7 +86,8 @@ func (s *FileStore) Save(_ context.Context, c Session) error {
 	if err != nil {
 		return fmt.Errorf("save session: %w", err)
 	}
-	defer os.Remove(tmp.Name())
+	defer s.removeFile(tmp.Name())
+
 	_, err = tmp.Write(data)
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
@@ -95,6 +99,12 @@ func (s *FileStore) Save(_ context.Context, c Session) error {
 		return fmt.Errorf("save session: %w", err)
 	}
 	return nil
+}
+
+func (s *FileStore) removeFile(name string) {
+	if err := os.Remove(name); err != nil {
+		log.Printf("failed to remove file %q: %v", name, err)
+	}
 }
 
 func (s *FileStore) List(context.Context) ([]Session, error) {

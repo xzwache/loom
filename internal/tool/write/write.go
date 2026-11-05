@@ -16,6 +16,10 @@ type Tool struct {
 
 var _ tool.Tool = (*Tool)(nil)
 
+func (t *Tool) Describe(input json.RawMessage) (string, tool.Kind) {
+	return tool.DescribeField("Write", input, "file_path"), tool.KindEdit
+}
+
 func (t *Tool) Spec() llm.ToolSpec {
 	return llm.ToolSpec{
 		Name:        tool.Write,

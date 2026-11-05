@@ -108,6 +108,10 @@ func typeTools(all *tool.Registry, typ Type, log *slog.Logger) *tool.Registry {
 	return tools
 }
 
+func (t *Tool) Describe(input json.RawMessage) (string, tool.Kind) {
+	return tool.DescribeField("Agent:", input, "description"), tool.KindOther
+}
+
 func (t *Tool) Spec() llm.ToolSpec { return t.spec }
 func (t *Tool) RunsInParallel()    {}
 

@@ -75,6 +75,22 @@ type SubagentStopped struct {
 	Type string
 }
 
+// TaskChanged is a task in the task graph created or completed.
+type TaskChanged struct {
+	ID      string
+	Subject string
+	Action  string // created or completed
+	Owner   string // the agent that completed it
+}
+
+// MemoryChanged is a memory saved or removed: Action is create, update or
+// delete; By is the model, extraction or consolidation.
+type MemoryChanged struct {
+	Path   string
+	Action string
+	By     string
+}
+
 type Compacted struct {
 	TokensBefore int
 	TokensAfter  int
@@ -111,6 +127,8 @@ type TurnDone struct {
 func (TextDelta) apply(*state, event.Agent) error         { return nil }
 func (ThinkingDelta) apply(*state, event.Agent) error     { return nil }
 func (Compacted) apply(*state, event.Agent) error         { return nil }
+func (TaskChanged) apply(*state, event.Agent) error       { return nil }
+func (MemoryChanged) apply(*state, event.Agent) error     { return nil }
 func (Notice) apply(*state, event.Agent) error            { return nil }
 func (SessionStarted) apply(*state, event.Agent) error    { return nil }
 func (SessionEnded) apply(*state, event.Agent) error      { return nil }
@@ -147,6 +165,12 @@ func bodyOf(e event.Event) (Body, bool) {
 		return SubagentStarted{ID: e.AgentID, Type: e.AgentType}, true
 	case event.SubagentStop:
 		return SubagentStopped{ID: e.AgentID, Type: e.AgentType}, true
+	case event.TaskCreated:
+		return TaskChanged{ID: e.TaskID, Subject: e.Subject, Action: "created"}, true
+	case event.TaskCompleted:
+		return TaskChanged{ID: e.TaskID, Subject: e.Subject, Action: "completed", Owner: e.Owner}, true
+	case event.MemoryWrite:
+		return MemoryChanged{Path: e.Path, Action: e.Action, By: e.By}, true
 	case event.PostCompact:
 		return Compacted{TokensBefore: e.TokensBefore, TokensAfter: e.TokensAfter}, true
 	case event.ModelResponse:
@@ -159,6 +183,8 @@ func bodyOf(e event.Event) (Body, bool) {
 		return Notice{Kind: e.Kind, Message: e.Message}, true
 	case event.MCPServerFailed:
 		return Notice{Kind: "mcp_server_failed", Message: e.Server + ": " + e.Error}, true
+	case event.MCPServerSkipped:
+		return Notice{Kind: "mcp_server_skipped", Message: e.Server + " (" + e.Source + "): " + e.Reason}, true
 	default:
 		return nil, false
 	}

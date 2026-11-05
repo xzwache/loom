@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/xzwache/loom/internal/childenv"
@@ -36,6 +37,21 @@ var bashSchema = json.RawMessage(`{
 	"required": ["command"],
 	"additionalProperties": false
 }`)
+
+// Describe names a call by its command's first line.
+func (t *Tool) Describe(input json.RawMessage) (string, tool.Kind) {
+	var in struct {
+		Command string `json:"command"`
+	}
+	_ = json.Unmarshal(input, &in) // nil or partial input names the tool alone
+	line, _, _ := strings.Cut(strings.TrimSpace(in.Command), "\n")
+	if line == "" {
+		return "Bash", tool.KindExecute
+	}
+	return tool.Truncate(line, describeLimit), tool.KindExecute
+}
+
+const describeLimit = 120
 
 func (t *Tool) Spec() llm.ToolSpec {
 	return llm.ToolSpec{

@@ -27,6 +27,10 @@ type Tool struct {
 
 var _ tool.Tool = (*Tool)(nil)
 
+func (t *Tool) Describe(input json.RawMessage) (string, tool.Kind) {
+	return tool.DescribeField("Glob", input, "pattern"), tool.KindSearch
+}
+
 func (t *Tool) Spec() llm.ToolSpec {
 	return llm.ToolSpec{
 		Name: tool.Glob,

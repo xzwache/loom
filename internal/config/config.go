@@ -31,7 +31,9 @@ const (
 )
 
 type Config struct {
-	Model          string   `json:"model"`
+	Model string `json:"model"`
+	// Models are offered when a UI switches models; Model is always offered.
+	Models         []string `json:"models"`
 	MaxTokens      int      `json:"max_tokens"`
 	MaxTurns       int      `json:"max_turns"`
 	MaxRunTokens   int      `json:"max_run_tokens"`
@@ -133,6 +135,7 @@ func Default() Config {
 		MaxToolOutput:     30_000,
 		TodoReminderTurns: 3,
 		InstructionFiles:  slices.Clone(prompt.DefaultInstructionFiles),
+		Models:            []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"},
 		Subagent: Subagent{
 			MaxParallel:  4,
 			MaxTurns:     30,
