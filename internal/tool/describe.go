@@ -17,8 +17,7 @@ const (
 	KindOther   Kind = "other"
 )
 
-// Describer is a tool that names its calls for a UI, such as "Read main.go".
-// input may be nil while the call is still streaming.
+// Describe's input may be nil while the call is still streaming.
 type Describer interface {
 	Describe(input json.RawMessage) (title string, kind Kind)
 }

@@ -11,9 +11,8 @@ import (
 	"github.com/xzwache/loom/internal/frontend"
 )
 
-// runACP serves ACP on stdin/stdout until the client goes away. Each session
-// reads the config of its own working directory. Logs go to stderr: stdout
-// carries the protocol.
+// Logs go to stderr: stdout carries the protocol. Each session reads the
+// config of its own working directory.
 func runACP(ctx context.Context, loadConfig func(string) (config.Config, error), trace bool, log *slog.Logger, e env) {
 	dirs := app.UserDirs(e.getenv)
 	backend := acp.Backend{

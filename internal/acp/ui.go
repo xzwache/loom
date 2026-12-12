@@ -20,7 +20,6 @@ import (
 	"github.com/xzwache/loom/internal/tool"
 )
 
-// ui turns one session's updates into ACP messages.
 type ui struct {
 	connection *sdk.AgentSideConnection
 	log        *slog.Logger
@@ -40,7 +39,6 @@ type ui struct {
 	total llm.Usage       // the session's usage, subagents included
 }
 
-// edit is a file as it was before an edit or write call ran.
 type edit struct {
 	path    string
 	before  string
@@ -51,7 +49,6 @@ func newUI(connection *sdk.AgentSideConnection, log *slog.Logger, workdir string
 	return &ui{connection: connection, log: log, workdir: workdir, extras: extras, edits: map[string]edit{}}
 }
 
-// start sets the session's id and sends what waited for it.
 func (u *ui) start(id sdk.SessionId, frontendSession *frontend.Session) {
 	u.mu.Lock()
 	u.started, u.id, u.session = true, id, frontendSession
@@ -135,8 +132,6 @@ func (u *ui) handle(update frontend.Update) {
 	}
 }
 
-// toolStarted names the call now that its input is known; a file tool adds
-// where it works, and an edit keeps the file as it was for the diff.
 func (u *ui) toolStarted(started frontend.ToolStarted) {
 	title, kind := u.session.DescribeTool(started.Name, started.Input)
 	options := []sdk.ToolCallUpdateOpt{
@@ -183,7 +178,6 @@ func (e edit) diff(status sdk.ToolCallStatus) (sdk.ToolCallContent, bool) {
 	return sdk.ToolDiffContent(e.path, after, e.before), true
 }
 
-// maxDiffFile is the largest file sent whole in a diff.
 const maxDiffFile = 1 << 20
 
 var errTooBig = errors.New("file too big for a diff")
@@ -200,7 +194,6 @@ func readSmall(path string) (string, error) {
 	return string(data), err
 }
 
-// filePath is the absolute path a read, edit or write call works on.
 func (u *ui) filePath(name string, input json.RawMessage) string {
 	if name != tool.Read && name != tool.Edit && name != tool.Write {
 		return ""
@@ -232,8 +225,6 @@ func (u *ui) notice(notice frontend.Notice) {
 	u.send(sdk.UpdateAgentMessageText(fmt.Sprintf("\n%s: %s\n", notice.Kind, notice.Message)))
 }
 
-// replay sends a saved session's history, so a client that loads it shows
-// the conversation so far.
 func (u *ui) replay(ctx context.Context, history []llm.Message) {
 	for _, message := range history {
 		for _, block := range message.Content {
@@ -282,7 +273,6 @@ func (u *ui) sendWith(ctx context.Context, update sdk.SessionUpdate) {
 	}
 }
 
-// extension sends _dev.loom/<name> to a client that reads loom's extensions.
 func (u *ui) extension(name string, params map[string]any) {
 	if !u.extras {
 		return
@@ -303,7 +293,6 @@ const (
 	optionDeny        = "deny"
 )
 
-// Approve asks the client with session/request_permission.
 func (u *ui) Approve(ctx context.Context, approval agent.Approval) (agent.Answer, error) {
 	title, kind := u.session.DescribeTool(approval.Call.ToolName, approval.Call.ToolInput)
 	options := []sdk.PermissionOption{{Kind: sdk.PermissionOptionKindAllowOnce, Name: "Allow", OptionId: optionAllow}}

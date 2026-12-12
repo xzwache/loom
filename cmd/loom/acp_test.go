@@ -13,7 +13,6 @@ import (
 	"github.com/xzwache/loom/internal/llm/llmtest"
 )
 
-// textClient is an ACP client that keeps the agent's message text.
 type textClient struct {
 	mu   sync.Mutex
 	text strings.Builder

@@ -142,13 +142,12 @@ func (c *Conversation) End(ctx context.Context, reason string) llm.Usage {
 
 func (c *Conversation) Mode() permission.Mode { return c.policy.Mode() }
 
-// SetMode switches the permission mode for the calls that follow.
 func (c *Conversation) SetMode(m permission.Mode) error { return c.policy.SetMode(m) }
 
 func (c *Conversation) Model() string { return c.agent.ModelID }
 
-// SetModel switches the main agent's model for the next run. A
-// PreModelSwitch hook may block it. Not safe while a run is going.
+// SetModel may be blocked by a PreModelSwitch hook. Not safe while a run is
+// going.
 func (c *Conversation) SetModel(ctx context.Context, model string) error {
 	from := c.agent.ModelID
 	if model == from {
@@ -169,7 +168,6 @@ func (c *Conversation) SetModel(ctx context.Context, model string) error {
 	return nil
 }
 
-// DescribeTool names a call for a UI, such as "Read main.go".
 func (c *Conversation) DescribeTool(name string, input json.RawMessage) (string, tool.Kind) {
 	t, ok := c.agent.Tools.Get(name)
 	if !ok {

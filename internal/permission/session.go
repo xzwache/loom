@@ -40,7 +40,7 @@ func (p *Policy) SessionRules(name string, input json.RawMessage) []string {
 	return out
 }
 
-// AllowForSession adds allow rules until the policy is dropped.
+// AllowForSession rules last until the policy is dropped.
 func (p *Policy) AllowForSession(raw []string) error {
 	var parsed rules
 	for _, s := range raw {

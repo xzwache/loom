@@ -75,7 +75,6 @@ type SubagentStopped struct {
 	Type string
 }
 
-// TaskChanged is a task in the task graph created or completed.
 type TaskChanged struct {
 	ID      string
 	Subject string
@@ -83,8 +82,8 @@ type TaskChanged struct {
 	Owner   string // the agent that completed it
 }
 
-// MemoryChanged is a memory saved or removed: Action is create, update or
-// delete; By is the model, extraction or consolidation.
+// MemoryChanged: Action is create, update or delete; By is the model,
+// extraction or consolidation.
 type MemoryChanged struct {
 	Path   string
 	Action string

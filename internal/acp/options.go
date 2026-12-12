@@ -42,7 +42,6 @@ func modes(session *frontend.Session) *sdk.SessionModeState {
 	return state
 }
 
-// configOptions are the mode and model selectors.
 func configOptions(session *frontend.Session) []sdk.SessionConfigOption {
 	var modeChoices sdk.SessionConfigSelectOptionsUngrouped
 	for _, choice := range permissionModes {

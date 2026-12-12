@@ -14,7 +14,6 @@ import (
 	"github.com/xzwache/loom/internal/llm/llmtest"
 )
 
-// askingAgent is an agent whose policy asks about every echo call.
 func askingAgent(t *testing.T, model llm.Model, approve Approver) *Agent {
 	t.Helper()
 	a := newAgent(t, model, echoTool())

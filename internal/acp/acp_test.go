@@ -21,8 +21,6 @@ import (
 	"github.com/xzwache/loom/internal/llm/llmtest"
 )
 
-// scriptedClient is an ACP client: it keeps the updates and answers
-// permission requests with answer.
 type scriptedClient struct {
 	mu         sync.Mutex
 	updates    []sdk.SessionUpdate
@@ -83,7 +81,6 @@ func (c *scriptedClient) WaitForTerminalExit(context.Context, sdk.WaitForTermina
 	return sdk.WaitForTerminalExitResponse{}, errNotUsed
 }
 
-// kinds names the updates in order; tool call updates carry their status.
 func (c *scriptedClient) kinds() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -141,14 +138,12 @@ func allowWith(option string) func(context.Context) sdk.RequestPermissionOutcome
 	}
 }
 
-// testHarness is a running ACP server with a scripted client.
 type testHarness struct {
 	connection *sdk.ClientSideConnection
 	model      *llmtest.Replay
 	workdir    string
 }
 
-// start runs loom's ACP server against a scripted client and opens a session.
 func start(t *testing.T, client *scriptedClient, replies ...llmtest.Reply) (*sdk.ClientSideConnection, sdk.SessionId) {
 	t.Helper()
 	harness := serve(t, client, replies...)
@@ -159,8 +154,6 @@ func start(t *testing.T, client *scriptedClient, replies ...llmtest.Reply) (*sdk
 	return harness.connection, session.SessionId
 }
 
-// serve runs loom's ACP server against a scripted client, initialized but
-// with no session.
 func serve(t *testing.T, client *scriptedClient, replies ...llmtest.Reply) *testHarness {
 	t.Helper()
 	model := llmtest.NewReplay(replies...)
@@ -407,7 +400,6 @@ func TestModesAndModels(t *testing.T) {
 	}
 }
 
-// current is each option's current value.
 func current(options []sdk.SessionConfigOption) map[string]string {
 	out := map[string]string{}
 	for _, option := range options {

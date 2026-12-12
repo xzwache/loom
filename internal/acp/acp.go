@@ -22,7 +22,6 @@ import (
 	"github.com/xzwache/loom/internal/permission"
 )
 
-// OpenRequest is what a session is opened with.
 type OpenRequest struct {
 	Workdir string
 	// ResumeSessionID is a saved session to continue; empty starts a new one.
@@ -31,11 +30,9 @@ type OpenRequest struct {
 	MCPServers map[string]mcp.ServerConfig
 }
 
-// Backend is how the server reaches loom.
 type Backend struct {
-	// Open opens a session that sends its updates to ui.
 	Open func(ctx context.Context, request OpenRequest, ui frontend.UI) (*frontend.Session, error)
-	// Sessions lists the saved sessions of a workspace, newest first.
+	// Sessions are newest first.
 	Sessions func(ctx context.Context, workdir string) ([]app.SessionInfo, error)
 }
 
@@ -56,7 +53,6 @@ type server struct {
 	extras bool
 }
 
-// sessionEntry is one open session and the ui its updates go through.
 type sessionEntry struct {
 	frontendSession *frontend.Session
 	ui              *ui
@@ -126,7 +122,6 @@ func (s *server) NewSession(ctx context.Context, request sdk.NewSessionRequest) 
 	return sdk.NewSessionResponse{SessionId: id, Modes: modes(entry.frontendSession), ConfigOptions: configOptions(entry.frontendSession)}, nil
 }
 
-// LoadSession continues a saved session and sends its history as updates.
 func (s *server) LoadSession(ctx context.Context, request sdk.LoadSessionRequest) (sdk.LoadSessionResponse, error) {
 	entry, _, err := s.openSession(ctx, request.Cwd, string(request.SessionId), request.McpServers)
 	if err != nil {
@@ -140,7 +135,6 @@ func (s *server) LoadSession(ctx context.Context, request sdk.LoadSessionRequest
 	return sdk.LoadSessionResponse{Modes: modes(entry.frontendSession), ConfigOptions: configOptions(entry.frontendSession)}, nil
 }
 
-// ResumeSession continues a saved session without sending its history.
 func (s *server) ResumeSession(ctx context.Context, request sdk.ResumeSessionRequest) (sdk.ResumeSessionResponse, error) {
 	entry, _, err := s.openSession(ctx, request.Cwd, string(request.SessionId), request.McpServers)
 	if err != nil {
@@ -316,8 +310,7 @@ func unknownSession(id sdk.SessionId) error {
 	return sdk.NewInvalidParams(map[string]any{"error": fmt.Sprintf("unknown session %q", id)})
 }
 
-// mcpServers turns the client's servers into loom's config. loom speaks
-// stdio and http, as it says in initialize.
+// loom takes stdio and http servers, as it says in initialize.
 func mcpServers(servers []sdk.McpServer) (map[string]mcp.ServerConfig, error) {
 	if len(servers) == 0 {
 		return nil, nil
@@ -344,8 +337,8 @@ func mcpServers(servers []sdk.McpServer) (map[string]mcp.ServerConfig, error) {
 	return out, nil
 }
 
-// promptText joins the prompt's text; a resource link becomes its URI.
-// loom says it takes text only, so other blocks are refused.
+// A resource link becomes its URI. initialize says text only, so other
+// blocks are refused.
 func promptText(blocks []sdk.ContentBlock) (string, error) {
 	var parts []string
 	for _, block := range blocks {

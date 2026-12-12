@@ -14,7 +14,6 @@ import (
 	"github.com/xzwache/loom/internal/llm"
 )
 
-// approvingUI records updates and answers approvals with answer.
 type approvingUI struct {
 	recorder
 	answer agent.Answer

@@ -10,14 +10,13 @@ import (
 	"github.com/xzwache/loom/internal/session"
 )
 
-// SessionInfo is a saved session as a picker shows it.
 type SessionInfo struct {
 	ID      string
 	Title   string // the first prompt, cut to one line
 	Updated time.Time
 }
 
-// Sessions lists the saved sessions of the workspace cwd, newest first.
+// Sessions are newest first.
 func Sessions(ctx context.Context, dirs Dirs, cwd string) ([]SessionInfo, error) {
 	all, err := session.NewFileStore(filepath.Join(dirs.State, "sessions")).List(ctx)
 	if err != nil {

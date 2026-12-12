@@ -38,7 +38,6 @@ var bashSchema = json.RawMessage(`{
 	"additionalProperties": false
 }`)
 
-// Describe names a call by its command's first line.
 func (t *Tool) Describe(input json.RawMessage) (string, tool.Kind) {
 	var in struct {
 		Command string `json:"command"`

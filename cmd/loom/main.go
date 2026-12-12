@@ -66,7 +66,6 @@ func newAnthropic(cfg config.Config) llm.Model {
 }
 
 func run(ctx context.Context, args []string, e env) int {
-	// "loom acp" serves the Agent Client Protocol on stdin/stdout.
 	serveACP := len(args) > 0 && args[0] == "acp"
 	if serveACP {
 		args = args[1:]

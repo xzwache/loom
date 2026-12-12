@@ -119,22 +119,20 @@ func (s *Session) Prompt(ctx context.Context, text string) (agent.Result, error)
 
 func (s *Session) Commands() []Command { return slices.Clone(s.commands) }
 
-// DescribeTool names a tool call for display. Call it from Update or Approve.
+// DescribeTool is safe to call from Update or Approve.
 func (s *Session) DescribeTool(name string, input json.RawMessage) (string, tool.Kind) {
 	return s.getConversation().DescribeTool(name, input)
 }
 
-// ContextWindow is the model's context size in tokens, from the config.
 func (s *Session) ContextWindow() int { return s.cfg.Compaction.ContextWindow }
 
-// ID is the loom session's id; /clear changes it.
+// ID changes on /clear.
 func (s *Session) ID() (string, error) {
 	var id string
 	err := s.whileIdle(func() { id = s.conversation.Session.ID })
 	return id, err
 }
 
-// History is the conversation so far, for a UI that shows a resumed session.
 func (s *Session) History() ([]llm.Message, error) {
 	var msgs []llm.Message
 	err := s.whileIdle(func() { msgs = s.conversation.Session.History.Messages() })
@@ -143,7 +141,7 @@ func (s *Session) History() ([]llm.Message, error) {
 
 func (s *Session) Mode() permission.Mode { return s.getConversation().Mode() }
 
-// SetMode switches the permission mode; it may change while a prompt runs.
+// SetMode works while a prompt runs.
 func (s *Session) SetMode(m permission.Mode) error { return s.getConversation().SetMode(m) }
 
 func (s *Session) getConversation() *app.Conversation {
@@ -170,8 +168,7 @@ func (s *Session) Model() string {
 	return s.model
 }
 
-// SetModel switches the model for the next prompt. It fails with ErrBusy
-// while a prompt runs.
+// SetModel fails with ErrBusy while a prompt runs.
 func (s *Session) SetModel(ctx context.Context, model string) error {
 	return s.whileIdleErr(func() error {
 		if err := s.conversation.SetModel(ctx, model); err != nil {
