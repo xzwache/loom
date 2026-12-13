@@ -13,6 +13,7 @@ import (
 	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/llm/llmtest"
 	"github.com/xzwache/loom/internal/provider"
+	"github.com/xzwache/loom/internal/provider/providertest"
 )
 
 type testEnv struct {
@@ -22,6 +23,8 @@ type testEnv struct {
 	model  *llmtest.Replay
 	// keys are the API keys models were made with.
 	keys []string
+	// terminal is nil when loom runs without one.
+	terminal *providertest.ScriptedTerminal
 }
 
 // testModels are the models the tests use besides the built-in ones.
@@ -56,6 +59,7 @@ func newTestEnv(t *testing.T, vars map[string]string, replies ...llmtest.Reply) 
 			te.keys = append(te.keys, options.APIKey)
 			return testClient{te.model}
 		},
+		openTerminal: func(context.Context) (provider.Terminal, bool) { return te.terminal, te.terminal != nil },
 	}
 	return te
 }

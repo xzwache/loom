@@ -37,6 +37,7 @@ type env struct {
 	getenv       func(string) string
 	workdir      string
 	newAnthropic func(llm.AnthropicOptions) provider.AnthropicClient
+	openTerminal func(context.Context) (provider.Terminal, bool)
 }
 
 func main() {
@@ -53,12 +54,21 @@ func main() {
 		getenv:       os.Getenv,
 		workdir:      workdir,
 		newAnthropic: func(options llm.AnthropicOptions) provider.AnthropicClient { return llm.NewAnthropic(options) },
+		openTerminal: func(ctx context.Context) (provider.Terminal, bool) { return openTerminal(ctx, os.Stdin, os.Stderr) },
 	})
 	stop()
 	os.Exit(code)
 }
 
 func run(ctx context.Context, args []string, e env) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "login":
+			return runLogin(ctx, args[1:], e)
+		case "logout":
+			return runLogout(ctx, args[1:], e)
+		}
+	}
 	serveACP := len(args) > 0 && args[0] == "acp"
 	if serveACP {
 		args = args[1:]
