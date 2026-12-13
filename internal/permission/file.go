@@ -11,6 +11,7 @@ import (
 // Write(spec) rules match the file's path.
 type fileGuard struct {
 	policy *Policy
+	floor  *floor
 	ws     workspace
 	tool   string
 	access Access
@@ -23,7 +24,11 @@ func (g fileGuard) Decide(input json.RawMessage) Verdict {
 	if err != nil {
 		return denied(err.Error())
 	}
-	return g.policy.evaluate(g.tool, g.access, g.ws.file(in.Path))
+	file := g.ws.file(in.Path)
+	if g.floor.isPrivate(file) {
+		return denied("never allowed: loom keeps its credentials there")
+	}
+	return g.policy.evaluate(g.tool, g.access, file)
 }
 
 // workspace resolves paths against the workspace root.
@@ -81,8 +86,8 @@ func (ws workspace) file(name string) fileTarget {
 	}
 	abs = filepath.Clean(abs)
 	forms := []filePath{newFilePath(abs, ws.dir)}
-	if real := realPath(abs); real != abs {
-		forms = append(forms, newFilePath(real, ws.realDir))
+	if realPath := realPath(abs); realPath != abs {
+		forms = append(forms, newFilePath(realPath, ws.realDir))
 	}
 	return fileTarget{forms: forms, home: ws.home}
 }
@@ -97,12 +102,12 @@ func newFilePath(abs, dir string) filePath {
 // resolves the directory, and for a dangling symlink the link itself, since
 // writing through it creates its target.
 func realPath(abs string) string {
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		return real
+	if realPath, err := filepath.EvalSymlinks(abs); err == nil {
+		return realPath
 	}
 	dir := filepath.Dir(abs)
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
+	if realPath, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = realPath
 	}
 	target, err := os.Readlink(abs)
 	if err != nil {
