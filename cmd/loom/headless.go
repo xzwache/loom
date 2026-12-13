@@ -31,11 +31,17 @@ type headlessOptions struct {
 }
 
 func runHeadless(ctx context.Context, cfg config.Config, opts headlessOptions, log *slog.Logger, e env) int {
+	models, err := newModelAccess(cfg, e)
+	if err != nil {
+		fmt.Fprintf(e.stderr, "loom: %v\n", err)
+		return exitError
+	}
 	a, err := app.Build(ctx, cfg, app.Options{
 		Version: version,
 		Workdir: e.workdir,
 		Dirs:    app.UserDirs(e.getenv),
-		Model:   e.newModel(cfg),
+		Catalog: models.catalog,
+		Redact:  models.redact,
 		Log:     log,
 		Trace:   opts.trace,
 		Resume:  opts.resume,

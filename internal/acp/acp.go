@@ -262,7 +262,7 @@ func (s *server) SetSessionConfigOption(ctx context.Context, request sdk.SetSess
 	case optionMode:
 		err = setMode(ctx, entry, string(value.Value))
 	case optionModel:
-		err = entry.frontendSession.SetModel(ctx, string(value.Value))
+		err = setModel(ctx, entry, value.Value)
 	default:
 		err = sdk.NewInvalidParams(map[string]any{"error": fmt.Sprintf("unknown option %q", value.ConfigId)})
 	}
@@ -270,6 +270,14 @@ func (s *server) SetSessionConfigOption(ctx context.Context, request sdk.SetSess
 		return sdk.SetSessionConfigOptionResponse{}, err
 	}
 	return sdk.SetSessionConfigOptionResponse{ConfigOptions: configOptions(entry.frontendSession)}, nil
+}
+
+func setModel(ctx context.Context, entry *sessionEntry, choice sdk.SessionConfigValueId) error {
+	model, ok := findModel(entry.frontendSession, choice)
+	if !ok {
+		return sdk.NewInvalidParams(map[string]any{"error": fmt.Sprintf("unknown model %q", choice)})
+	}
+	return entry.frontendSession.SetModel(ctx, model)
 }
 
 // SetSessionMode is the older way to set the mode; ACP keeps it for clients

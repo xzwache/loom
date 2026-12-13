@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 
 	"github.com/xzwache/loom/internal/acp"
@@ -21,14 +20,16 @@ func runACP(ctx context.Context, loadConfig func(string) (config.Config, error),
 			if err != nil {
 				return nil, err
 			}
-			if cfg.APIKey == "" {
-				return nil, errors.New(config.EnvAPIKey + " is not set")
+			models, err := newModelAccess(cfg, e)
+			if err != nil {
+				return nil, err
 			}
 			return frontend.Open(ctx, cfg, app.Options{
 				Version:   version,
 				Workdir:   request.Workdir,
 				Dirs:      dirs,
-				Model:     e.newModel(cfg),
+				Catalog:   models.catalog,
+				Redact:    models.redact,
 				Log:       log,
 				Trace:     trace,
 				Resume:    request.ResumeSessionID,

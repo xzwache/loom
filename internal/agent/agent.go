@@ -22,8 +22,11 @@ import (
 )
 
 type Agent struct {
-	Model     llm.Model
+	Model llm.Model
+	// Provider is whose model it is, for events.
+	Provider  string
 	ModelID   string
+	Effort    llm.Effort
 	System    string
 	Tools     *tool.Registry
 	MaxTokens int

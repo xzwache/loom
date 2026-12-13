@@ -85,7 +85,7 @@ func (rs *runState) overBudget(res Result) (StopReason, bool) {
 // returning an error when a hook halts the run or the context ends.
 func (rs *runState) send(ctx context.Context, res *Result) (llm.Response, error) {
 	a := rs.agent
-	req := rs.fire(ctx, event.ModelRequest{Turn: res.Turns + 1, Model: a.ModelID, MessageCount: len(res.Messages), ToolCount: len(rs.specs)})
+	req := rs.fire(ctx, event.ModelRequest{Turn: res.Turns + 1, Provider: a.Provider, Model: a.ModelID, MessageCount: len(res.Messages), ToolCount: len(rs.specs)})
 	if rs.isHalted() {
 		res.Stop = StopHalted
 		return llm.Response{}, nil
@@ -101,6 +101,7 @@ func (rs *runState) send(ctx context.Context, res *Result) (llm.Response, error)
 		Messages:  res.Messages,
 		Tools:     rs.specs,
 		MaxTokens: a.MaxTokens,
+		Effort:    a.Effort,
 	}), func(ev llm.StreamEvent) { rs.showStream(ctx, ev) })
 	if err != nil {
 		if stop, ok := stopFromContext(ctx); ok {

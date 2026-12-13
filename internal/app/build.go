@@ -17,9 +17,11 @@ import (
 	"github.com/xzwache/loom/internal/event"
 	"github.com/xzwache/loom/internal/hook"
 	"github.com/xzwache/loom/internal/hook/command"
+	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/memory"
 	"github.com/xzwache/loom/internal/permission"
 	"github.com/xzwache/loom/internal/prompt"
+	"github.com/xzwache/loom/internal/provider"
 	"github.com/xzwache/loom/internal/session"
 	"github.com/xzwache/loom/internal/skill"
 	"github.com/xzwache/loom/internal/subagent"
@@ -41,9 +43,10 @@ type builder struct {
 	ws    *tool.FileSystemWorkspace
 	todos *todo.List
 	tools *tool.Registry
-	// compaction is shared by the agent and its subagents; nil when off.
-	compaction *compact.Chain
-	policy     *permission.Policy
+	// clients are by provider name.
+	clients map[string]llm.Model
+	models  conversationModels
+	policy  *permission.Policy
 	// source is how the session started, for SessionStart.
 	source string
 	// system - system prompt
@@ -65,9 +68,10 @@ func newBuilder(cfg config.Config, opts Options) *builder {
 		hooks.Observe(opts.Observe)
 	}
 	return &builder{
-		cfg:  cfg,
-		opts: opts,
-		app:  &Conversation{hooks: hooks, log: opts.Log},
+		cfg:     cfg,
+		opts:    opts,
+		app:     &Conversation{hooks: hooks, log: opts.Log, opts: opts, effort: cfg.Effort},
+		clients: map[string]llm.Model{},
 	}
 }
 
@@ -77,6 +81,13 @@ func (b *builder) userPath(parts ...string) string {
 
 func (b *builder) projectPath(parts ...string) string {
 	return filepath.Join(append([]string{b.ws.Dir(), ProjectDir}, parts...)...)
+}
+
+func (b *builder) redact(text string) string {
+	if b.opts.Redact == nil {
+		return text
+	}
+	return b.opts.Redact(text)
 }
 
 func (b *builder) openWorkspace(context.Context) error {
@@ -113,10 +124,12 @@ func (b *builder) addTools(context.Context) error {
 
 func (b *builder) openSession(ctx context.Context) error {
 	b.app.store = session.NewFileStore(filepath.Join(b.opts.Dirs.State, "sessions"))
-	sess, source, err := findSession(ctx, b.app.store, b.opts, b.ws.Dir(), b.cfg.Model)
+	sess, source, err := findSession(ctx, b.app.store, b.opts, b.ws.Dir(), b.models.main.Ref)
 	if err != nil {
 		return err
 	}
+	// A resumed session goes on with the model of the config.
+	sess.Model = b.models.main.Ref
 	b.app.Session, b.source = sess, source
 	b.app.log.Info("session", "id", sess.ID, "source", source)
 	return nil
@@ -133,7 +146,7 @@ func (b *builder) startTrace(context.Context) error {
 	if err != nil {
 		return err
 	}
-	b.app.hooks.OnAll(trace.New(f, runID, b.cfg.APIKey.Reveal()))
+	b.app.hooks.OnAll(trace.New(f, runID, b.redact))
 	b.app.log.Info("trace", "path", f.Name())
 	b.app.closers = append(b.app.closers, func() {
 		if err := f.Close(); err != nil {
@@ -158,7 +171,9 @@ func (b *builder) addHooks(context.Context) error {
 	if err != nil {
 		return err
 	}
-	policy, err := permission.New(b.cfg.Permissions, b.ws.Dir(), b.opts.Dirs.Home)
+	settings := b.cfg.Permissions
+	settings.Floor.PrivateDirs = []string{provider.CredentialsDir(b.opts.Dirs.State)}
+	policy, err := permission.New(settings, b.ws.Dir(), b.opts.Dirs.Home)
 	if err != nil {
 		return err
 	}
@@ -232,7 +247,8 @@ func (b *builder) tasksSummary() string {
 // startSession fires SessionStart; context its hooks return goes into the
 // main prompt.
 func (b *builder) startSession(ctx context.Context) error {
-	out, err := b.app.hooks.Fire(ctx, event.SessionStart{Source: b.source, Model: b.cfg.Model, Cwd: b.ws.Dir()})
+	model := b.models.main.Ref
+	out, err := b.app.hooks.Fire(ctx, event.SessionStart{Source: b.source, Provider: model.Provider, Model: model.ID, Cwd: b.ws.Dir()})
 	if err != nil {
 		b.app.log.Warn("hook failed", "event", "SessionStart", "error", err)
 	}
@@ -242,43 +258,28 @@ func (b *builder) startSession(ctx context.Context) error {
 	return nil
 }
 
-// newCompaction builds the compaction chain: offload old tool output to
-// .loom/outputs first, summarize when that is not enough. Output folders of
-// sessions older than outputs_retention are deleted here.
-func (b *builder) newCompaction(context.Context) error {
-	c := b.cfg.Compaction
-	if c.Threshold == 0 {
-		return nil
-	}
+// setLimits also deletes the output folders of sessions older than
+// outputs_retention.
+func (b *builder) setLimits(context.Context) error {
 	archive := compact.Archive{
 		Root:    b.ws.Dir(),
 		Dir:     filepath.Join(ProjectDir, "outputs"),
 		Session: b.app.Session.ID,
-		Redact:  b.cfg.APIKey.Redact,
+		Redact:  b.redact,
 	}
-	if err := archive.Prune(c.OutputsRetention.Std(), time.Now()); err != nil {
+	b.app.limits = modelLimits{maxTokens: b.cfg.MaxTokens, compaction: b.cfg.Compaction, archive: archive, summary: b.models.summary}
+	if b.cfg.Compaction.Threshold == 0 {
+		return nil
+	}
+	if err := archive.Prune(b.cfg.Compaction.OutputsRetention.Std(), time.Now()); err != nil {
 		b.app.log.Warn("old outputs not deleted", "error", err)
-	}
-	window := float64(c.ContextWindow)
-	b.compaction = &compact.Chain{
-		Strategies: []compact.Strategy{
-			compact.OffloadOutputs{KeepTurns: c.KeepTurns, MinTokens: c.MinOffloadTokens, Archive: archive},
-			compact.Summarize{
-				Model:     b.opts.Model,
-				ModelID:   cmp.Or(c.SummaryModel, b.cfg.Model),
-				MaxTokens: b.cfg.MaxTokens,
-				MaxInput:  c.ContextWindow / 2,
-			},
-		},
-		Trigger: int(window * c.Threshold),
-		Target:  int(window * c.Target),
 	}
 	return nil
 }
 
 // addSubagents registers the agent tool. Subagent tools are picked before it
 // is registered, so subagents cannot start their own.
-func (b *builder) addSubagents(context.Context) error {
+func (b *builder) addSubagents(ctx context.Context) error {
 	subTools, unmatched := b.tools.Select(b.cfg.Subagent.Tools...)
 	for _, name := range unmatched {
 		if !strings.HasPrefix(name, tool.MCPPrefix) {
@@ -297,25 +298,52 @@ func (b *builder) addSubagents(context.Context) error {
 		return err
 	}
 	sub := b.cfg.Subagent
-	agentTool, err := subagent.New(agent.Agent{
-		Model:      b.opts.Model,
-		ModelID:    cmp.Or(sub.Model, b.cfg.Model),
-		System:     b.subagentContext,
-		Tools:      subTools,
-		MaxTokens:  b.cfg.MaxTokens,
-		Budget:     agent.Budget{MaxTurns: sub.MaxTurns, MaxTokens: sub.MaxRunTokens, MaxDuration: b.cfg.MaxDuration.Std()},
-		Compaction: b.compaction,
-		Hooks:      b.app.hooks,
-		Approve:    newApprover(b.policy, b.opts.Approve),
-		Log:        b.app.log,
-	}, types)
+	template := agent.Agent{
+		System:  b.subagentContext,
+		Tools:   subTools,
+		Budget:  agent.Budget{MaxTurns: sub.MaxTurns, MaxTokens: sub.MaxRunTokens, MaxDuration: b.cfg.MaxDuration.Std()},
+		Hooks:   b.app.hooks,
+		Approve: newApprover(b.policy, b.opts.Approve),
+		Log:     b.app.log,
+	}
+	if err := b.app.limits.apply(&template, b.models.subagent, sub.Effort); err != nil {
+		return fmt.Errorf("subagent.effort: %w", err)
+	}
+	agentTool, err := subagent.New(template, types)
 	if err != nil {
 		return err
+	}
+	for _, agentType := range types {
+		if err := b.setTypeModel(ctx, agentTool, template, agentType); err != nil {
+			return err
+		}
 	}
 	if b.app.memory != nil {
 		agentTool.LiveContext = b.app.memory.subagentPrompt
 	}
 	return b.tools.Register(agentTool)
+}
+
+// setTypeModel gives an agent type the model and effort its file names. A
+// type with a model of its own does not inherit subagent.effort, which was
+// chosen for another model.
+func (b *builder) setTypeModel(ctx context.Context, agentTool *subagent.Tool, template agent.Agent, agentType subagent.Type) error {
+	if agentType.Model.IsZero() && agentType.Effort == "" {
+		return nil
+	}
+	model, effort := b.models.subagent, agentType.Effort
+	if !agentType.Model.IsZero() {
+		var err error
+		fromProject := filepath.Dir(agentType.Path) == b.projectPath("agents")
+		if model, err = b.prepareModel(ctx, agentType.Model, fromProject); err != nil {
+			return fmt.Errorf("%s: model: %w", agentType.Path, err)
+		}
+	}
+	if err := b.app.limits.apply(&template, model, effort); err != nil {
+		return fmt.Errorf("%s: %w", agentType.Path, err)
+	}
+	agentTool.SetTemplate(agentType.Name, template)
+	return nil
 }
 
 // newAgent builds the main agent. Its prompt ends with the parts that change
@@ -334,18 +362,18 @@ func (b *builder) newAgent(context.Context) error {
 		return s
 	}
 	b.app.agent = &agent.Agent{
-		Model:         b.opts.Model,
-		ModelID:       b.cfg.Model,
 		System:        system(),
 		RebuildSystem: system,
 		Tools:         b.tools,
-		MaxTokens:     b.cfg.MaxTokens,
 		MaxParallel:   b.cfg.Subagent.MaxParallel,
 		Budget:        agent.Budget{MaxTurns: b.cfg.MaxTurns, MaxTokens: b.cfg.MaxRunTokens, MaxDuration: b.cfg.MaxDuration.Std()},
-		Compaction:    b.compaction,
 		Hooks:         b.app.hooks,
 		Approve:       newApprover(b.policy, b.opts.Approve),
 		Log:           b.app.log,
+	}
+	b.app.model = b.models.main
+	if err := b.app.limits.apply(b.app.agent, b.app.model, b.cfg.Effort); err != nil {
+		return fmt.Errorf("effort: %w", err)
 	}
 	return nil
 }

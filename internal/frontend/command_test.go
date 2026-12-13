@@ -156,17 +156,18 @@ func TestModeAndModelSurviveClear(t *testing.T) {
 	if err := s.SetMode(permission.ModePlan); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetModel(context.Background(), "other-model"); err != nil {
+	if err := s.SetModel(context.Background(), llm.ModelRef{ID: "other-model"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Prompt(context.Background(), "/clear"); err != nil {
 		t.Fatal(err)
 	}
-	if s.Mode() != permission.ModePlan || s.Model() != "other-model" {
+	other, test := llm.ModelRef{Provider: "test", ID: "other-model"}, llm.ModelRef{Provider: "test", ID: "test-model"}
+	if s.Mode() != permission.ModePlan || s.Model() != other {
 		t.Errorf("after /clear: mode %s, model %s; want plan and other-model", s.Mode(), s.Model())
 	}
-	if models := s.Models(); models[0] != "other-model" || !slices.Contains(models, "test-model") {
-		t.Errorf("models = %v, want the current one first, then the config's", models)
+	if models := s.Models(); !slices.Equal(models, []llm.ModelRef{other, test}) {
+		t.Errorf("models = %v, want the current one first, then the rest", models)
 	}
 }
 
@@ -176,7 +177,7 @@ func TestSetModelWhilePromptRunsIsBusy(t *testing.T) {
 	var err error
 	ui.onUpdate = func(u Update) {
 		if _, ok := u.Body.(TextDelta); ok && err == nil {
-			err = s.SetModel(context.Background(), "other-model")
+			err = s.SetModel(context.Background(), llm.ModelRef{ID: "other-model"})
 		}
 	}
 	if _, perr := s.Prompt(context.Background(), "hi"); perr != nil {

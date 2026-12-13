@@ -12,7 +12,6 @@ import (
 func TestSecretNeverPrints(t *testing.T) {
 	const value = "sk-ant-very-secret"
 	s := Secret(value)
-	cfg := Config{Model: "m", APIKey: s}
 
 	var logs bytes.Buffer
 	slog.New(slog.NewTextHandler(&logs, nil)).Info("start", "key", s)
@@ -22,12 +21,10 @@ func TestSecretNeverPrints(t *testing.T) {
 	}
 
 	outputs := map[string]string{
-		"%v":       fmt.Sprintf("%v", s),
-		"%#v":      fmt.Sprintf("%#v", s),
-		"%+v cfg":  fmt.Sprintf("%+v", cfg),
-		"slog":     logs.String(),
-		"json":     string(jsonOut),
-		"cfg json": mustJSON(t, cfg),
+		"%v":   fmt.Sprintf("%v", s),
+		"%#v":  fmt.Sprintf("%#v", s),
+		"slog": logs.String(),
+		"json": string(jsonOut),
 	}
 	for name, out := range outputs {
 		if strings.Contains(out, value) {
@@ -43,15 +40,6 @@ func TestEmptySecretPrintsEmpty(t *testing.T) {
 	if got := Secret("").String(); got != "" {
 		t.Errorf(`Secret("").String() = %q, want ""`, got)
 	}
-}
-
-func mustJSON(t *testing.T, v any) string {
-	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
-	}
-	return string(b)
 }
 
 func TestSecretRedact(t *testing.T) {

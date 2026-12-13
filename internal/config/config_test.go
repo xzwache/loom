@@ -11,6 +11,7 @@ import (
 
 	"github.com/xzwache/loom/internal/childenv"
 	"github.com/xzwache/loom/internal/hook/command"
+	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/permission"
 )
 
@@ -56,33 +57,39 @@ func TestLoad(t *testing.T) {
 		{
 			name: "defaults plus model from env",
 			env:  map[string]string{EnvModel: "env-model"},
-			want: withDefaults(func(c *Config) { c.Model = "env-model" }),
+			want: withDefaults(func(c *Config) { c.Model, c.UserModel = llm.ModelRef{ID: "env-model"}, llm.ModelRef{ID: "env-model"} }),
 		},
 		{
 			name:  "missing file is skipped",
 			paths: []string{missing},
 			env:   map[string]string{EnvModel: "env-model"},
-			want:  withDefaults(func(c *Config) { c.Model = "env-model" }),
+			want:  withDefaults(func(c *Config) { c.Model, c.UserModel = llm.ModelRef{ID: "env-model"}, llm.ModelRef{ID: "env-model"} }),
 		},
 		{
 			name:  "later files override earlier ones field by field",
 			paths: []string{user, project},
 			want: withDefaults(func(c *Config) {
-				c.Model, c.MaxTurns, c.BashTimeout = "user-model", 20, Duration(45*time.Second)
+				c.Model, c.MaxTurns, c.BashTimeout = llm.ModelRef{ID: "user-model"}, 20, Duration(45*time.Second)
+				c.UserModel = c.Model
 			}),
 		},
 		{
 			name:  "environment overrides files",
 			paths: []string{user},
-			env:   map[string]string{EnvModel: "env-model", EnvAPIKey: "sk-test"},
+			env:   map[string]string{EnvModel: "env-model", EnvProvider: "other"},
 			want: withDefaults(func(c *Config) {
-				c.Model, c.MaxTurns, c.BashTimeout, c.APIKey = "env-model", 10, Duration(45*time.Second), "sk-test"
+				c.Model, c.MaxTurns, c.BashTimeout = llm.ModelRef{Provider: "other", ID: "env-model"}, 10, Duration(45*time.Second)
+				c.UserModel = c.Model
 			}),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Load(projectFiles(tt.paths...), envFrom(tt.env))
+			files := projectFiles(tt.paths...)
+			if len(files) > 0 {
+				files[0].User = true
+			}
+			got, err := Load(files, envFrom(tt.env))
 			if err != nil {
 				t.Fatalf("Load(%v) error: %v", tt.paths, err)
 			}
@@ -109,6 +116,9 @@ func TestLoadErrors(t *testing.T) {
 		{name: "recursive subagent", content: `{"model": "m", "subagent": {"tools": ["read", "agent"]}}`, wantErr: `subagent.tools cannot include "agent"`},
 		{name: "subagent turns", content: `{"model": "m", "subagent": {"max_turns": 0}}`, wantErr: "subagent.max_turns must be positive"},
 		{name: "instruction path", content: `{"model": "m", "instruction_files": ["docs/AGENTS.md"]}`, wantErr: `instruction_files: "docs/AGENTS.md" is not a file name`},
+		{name: "unknown effort", content: `{"model": "m", "effort": "extreme"}`, wantErr: `effort: unknown effort "extreme"`},
+		{name: "unknown subagent effort", content: `{"model": "m", "subagent": {"effort": "extreme"}}`, wantErr: "subagent.effort: unknown effort"},
+		{name: "half a model", content: `{"model": {"id": "m"}}`, wantErr: `needs "provider" and "id"`},
 		{name: "negative retries", content: `{"model": "m", "max_retries": -1}`, wantErr: "max_retries must not be negative"},
 	}
 	for _, tt := range tests {
@@ -151,7 +161,7 @@ func TestValidateCompaction(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := Default()
-			cfg.Model = "m"
+			cfg.Model = llm.ModelRef{ID: "m"}
 			tt.change(&cfg.Compaction)
 			err := cfg.Validate()
 			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
@@ -176,7 +186,7 @@ func TestValidateMCP(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := Default()
-			cfg.Model = "m"
+			cfg.Model = llm.ModelRef{ID: "m"}
 			tt.change(&cfg.MCP)
 			err := cfg.Validate()
 			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {

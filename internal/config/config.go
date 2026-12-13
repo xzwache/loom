@@ -18,6 +18,7 @@ import (
 
 	"github.com/xzwache/loom/internal/childenv"
 	"github.com/xzwache/loom/internal/hook/command"
+	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/permission"
 	"github.com/xzwache/loom/internal/prompt"
 	"github.com/xzwache/loom/internal/task"
@@ -26,14 +27,24 @@ import (
 
 // Environment variables read by Load.
 const (
-	EnvAPIKey = "ANTHROPIC_API_KEY" //nolint:gosec // G101: variable name, not a credential
-	EnvModel  = "LOOM_MODEL"
+	EnvModel    = "LOOM_MODEL"
+	EnvProvider = "LOOM_PROVIDER" // the provider of EnvModel
 )
 
 type Config struct {
-	Model string `json:"model"`
-	// Models are offered when a UI switches models; Model is always offered.
-	Models         []string `json:"models"`
+	Model llm.ModelRef `json:"model"`
+	// Effort is the main model's; empty leaves it to the model.
+	Effort llm.Effort `json:"effort,omitempty"`
+	// Models are the models loom can use. Entries add up across files, and
+	// only the user config may have them.
+	Models []ListedModel `json:"models"`
+	// UserModel is Model without the project's files. Its provider is the
+	// only one a project may pick models of.
+	UserModel llm.ModelRef `json:"-"`
+	// ProjectModels maps the model settings a project file decided to that
+	// file.
+	ProjectModels map[ModelSetting]string `json:"-"`
+
 	MaxTokens      int      `json:"max_tokens"`
 	MaxTurns       int      `json:"max_turns"`
 	MaxRunTokens   int      `json:"max_run_tokens"`
@@ -65,35 +76,37 @@ type Config struct {
 	// sets mode wins.
 	Permissions permission.Settings `json:"permissions"`
 	// Hooks from every file run; a file adds to the hooks of the files before it.
-	Hooks  command.Settings `json:"hooks,omitempty"`
-	APIKey Secret           `json:"-"`
+	Hooks command.Settings `json:"hooks,omitempty"`
 }
 
 // Subagent limits each subagent run. An empty Model uses the main model, so
-// a cheaper model can take over searches and other delegated work.
+// a cheaper model can take over searches and other delegated work. An empty
+// Effort is the model's own default, not the main Effort.
 // MaxParallel caps how many subagents of one turn run at once.
 type Subagent struct {
-	Model        string   `json:"model,omitempty"`
-	MaxParallel  int      `json:"max_parallel"`
-	MaxTurns     int      `json:"max_turns"`
-	MaxRunTokens int      `json:"max_run_tokens"`
-	Tools        []string `json:"tools"`
+	Model        llm.ModelRef `json:"model,omitzero"`
+	Effort       llm.Effort   `json:"effort,omitempty"`
+	MaxParallel  int          `json:"max_parallel"`
+	MaxTurns     int          `json:"max_turns"`
+	MaxRunTokens int          `json:"max_run_tokens"`
+	Tools        []string     `json:"tools"`
 }
 
-// Compaction starts when the context reaches Threshold of ContextWindow and
-// shrinks it under Target of it. Threshold 0 turns it off. Old tool output is
+// Compaction starts when the context reaches Threshold of the context window
+// and shrinks it under Target of it. The window is the model's own, but at
+// most ContextWindow. Threshold 0 turns compaction off. Old tool output is
 // offloaded to .loom/outputs first, except in the last KeepTurns turns, when
 // that frees at least MinOffloadTokens; a summary comes only when that is not
 // enough. An empty SummaryModel uses the main model. Offloaded output of other
 // sessions is deleted after OutputsRetention.
 type Compaction struct {
-	ContextWindow    int      `json:"context_window"`
-	Threshold        float64  `json:"threshold"`
-	Target           float64  `json:"target"`
-	KeepTurns        int      `json:"keep_turns"`
-	MinOffloadTokens int      `json:"min_offload_tokens"`
-	SummaryModel     string   `json:"summary_model,omitempty"`
-	OutputsRetention Duration `json:"outputs_retention"`
+	ContextWindow    int          `json:"context_window"`
+	Threshold        float64      `json:"threshold"`
+	Target           float64      `json:"target"`
+	KeepTurns        int          `json:"keep_turns"`
+	MinOffloadTokens int          `json:"min_offload_tokens"`
+	SummaryModel     llm.ModelRef `json:"summary_model,omitzero"`
+	OutputsRetention Duration     `json:"outputs_retention"`
 }
 
 // Memory: Enabled gives the model its memory and the memory tool.
@@ -102,10 +115,10 @@ type Compaction struct {
 // 0 turns that off. Model makes these calls and picks memories when the list
 // does not fit the prompt; empty uses the subagent model, then the main one.
 type Memory struct {
-	Enabled       bool   `json:"enabled"`
-	AutoExtract   bool   `json:"auto_extract"`
-	ConsolidateAt int    `json:"consolidate_at"`
-	Model         string `json:"model,omitempty"`
+	Enabled       bool         `json:"enabled"`
+	AutoExtract   bool         `json:"auto_extract"`
+	ConsolidateAt int          `json:"consolidate_at"`
+	Model         llm.ModelRef `json:"model,omitzero"`
 }
 
 // Tasks: List names a task list that sessions of this workspace share; empty
@@ -135,7 +148,7 @@ func Default() Config {
 		MaxToolOutput:     30_000,
 		TodoReminderTurns: 3,
 		InstructionFiles:  slices.Clone(prompt.DefaultInstructionFiles),
-		Models:            []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"},
+		Models:            defaultModels(),
 		Subagent: Subagent{
 			MaxParallel:  4,
 			MaxTurns:     30,
@@ -143,6 +156,9 @@ func Default() Config {
 			Tools:        []string{tool.Bash, tool.Read, tool.Write, tool.Edit, tool.Glob, tool.Task},
 		},
 		Compaction: Compaction{
+			// Under the 1M of today's models on purpose: every turn counts its
+			// whole context toward MaxRunTokens, so a run would end before it
+			// compacts.
 			ContextWindow:    200_000,
 			Threshold:        0.8,
 			Target:           0.5,
@@ -175,19 +191,26 @@ func DefaultPaths(userDir, workdir string) []File {
 }
 
 func Load(files []File, getenv func(string) string) (Config, error) {
+	cfg, err := Read(files, getenv)
+	if err != nil {
+		return Config{}, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// Read is Load without Validate, for commands that work before the config is
+// complete: loom login runs when no model is set yet.
+func Read(files []File, getenv func(string) string) (Config, error) {
 	cfg := Default()
 	for _, f := range files {
 		if err := mergeFile(&cfg, f); err != nil {
 			return Config{}, err
 		}
 	}
-	if v := getenv(EnvModel); v != "" {
-		cfg.Model = v
-	}
-	if v := getenv(EnvAPIKey); v != "" {
-		cfg.APIKey = Secret(v)
-	}
-	if err := cfg.Validate(); err != nil {
+	if err := cfg.applyEnvironment(getenv); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
@@ -202,8 +225,8 @@ func mergeFile(cfg *Config, f File) error {
 	if err != nil {
 		return fmt.Errorf("read config: %w", err)
 	}
-	before, hooksBefore := cfg.Permissions, cfg.Hooks
-	cfg.Hooks = nil
+	before, hooksBefore, modelsBefore := cfg.Permissions, cfg.Hooks, cfg.Models
+	cfg.Hooks, cfg.Models = nil, nil
 	cfg.Permissions.Allow, cfg.Permissions.Ask, cfg.Permissions.Deny = nil, nil, nil
 	cfg.Permissions.Floor = permission.FloorRules{}
 	trusted, envBefore := cfg.MCP.EnabledProjectServers, cfg.ChildEnv
@@ -211,6 +234,15 @@ func mergeFile(cfg *Config, f File) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(cfg); err != nil {
+		return fmt.Errorf("parse config %s: %w", path, err)
+	}
+	if cfg.Models != nil && !f.User {
+		return fmt.Errorf("config %s: models may be set only in the user config", path)
+	}
+	if cfg.Models, err = mergeModels(modelsBefore, cfg.Models); err != nil {
+		return fmt.Errorf("config %s: models: %w", path, err)
+	}
+	if err := cfg.recordModelSettings(data, f); err != nil {
 		return fmt.Errorf("parse config %s: %w", path, err)
 	}
 	if cfg.MCP.EnabledProjectServers != nil && !f.User {
@@ -245,8 +277,14 @@ func mergeFile(cfg *Config, f File) error {
 
 func (c Config) Validate() error {
 	var errs []error
-	if c.Model == "" {
-		errs = append(errs, errors.New(`model is not set; set "model" in a config file or `+EnvModel))
+	if c.Model.IsZero() {
+		errs = append(errs, errors.New(`model is not set; run `+"`loom login`"+`, or set "model" in a config file or `+EnvModel))
+	}
+	if err := c.Effort.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("effort: %w", err))
+	}
+	if err := c.Subagent.Effort.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("subagent.effort: %w", err))
 	}
 	positive := []struct {
 		name  string

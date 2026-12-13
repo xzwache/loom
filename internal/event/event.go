@@ -51,9 +51,10 @@ type ToolOutcome struct {
 // Session
 
 type SessionStart struct {
-	Source string `json:"source"`
-	Model  string `json:"model"`
-	Cwd    string `json:"cwd"`
+	Source   string `json:"source"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Cwd      string `json:"cwd"`
 }
 
 type SessionEnd struct {
@@ -80,6 +81,7 @@ type StopFailure struct {
 
 type ModelRequest struct {
 	Turn         int    `json:"turn"`
+	Provider     string `json:"provider"`
 	Model        string `json:"model"`
 	MessageCount int    `json:"message_count"`
 	ToolCount    int    `json:"tool_count"`
@@ -94,13 +96,17 @@ type ModelResponse struct {
 }
 
 type PreModelSwitch struct {
-	From string `json:"from"`
-	To   string `json:"to"`
+	FromProvider string `json:"from_provider"`
+	From         string `json:"from"`
+	ToProvider   string `json:"to_provider"`
+	To           string `json:"to"`
 }
 
 type PostModelSwitch struct {
-	From string `json:"from"`
-	To   string `json:"to"`
+	FromProvider string `json:"from_provider"`
+	From         string `json:"from"`
+	ToProvider   string `json:"to_provider"`
+	To           string `json:"to"`
 }
 
 // Budget

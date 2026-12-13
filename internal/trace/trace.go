@@ -10,15 +10,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/xzwache/loom/internal/event"
 	"github.com/xzwache/loom/internal/hook"
 )
-
-const redacted = "[REDACTED]"
 
 type record struct {
 	V     int       `json:"v"`
@@ -37,21 +34,16 @@ type Recorder struct {
 	w      io.Writer
 	runID  string
 	seq    int
-	redact *strings.Replacer
+	redact func(string) string
 	now    func() time.Time
 }
 
 var _ hook.Hook = (*Recorder)(nil)
 
-// New returns a Recorder that replaces every secret value with [REDACTED].
-func New(w io.Writer, runID string, secrets ...string) *Recorder {
-	var pairs []string
-	for _, s := range secrets {
-		if s != "" {
-			pairs = append(pairs, s, redacted)
-		}
-	}
-	return &Recorder{w: w, runID: runID, redact: strings.NewReplacer(pairs...), now: time.Now}
+// New returns a Recorder that passes every line through redact, which hides
+// the secrets loom knows of at that moment.
+func New(w io.Writer, runID string, redact func(string) string) *Recorder {
+	return &Recorder{w: w, runID: runID, redact: redact, now: time.Now}
 }
 
 func (r *Recorder) Handle(ctx context.Context, e event.Event) (hook.Outcome, error) {
@@ -71,7 +63,7 @@ func (r *Recorder) Handle(ctx context.Context, e event.Event) (hook.Outcome, err
 	if err != nil {
 		return hook.Outcome{}, fmt.Errorf("trace: %w", err)
 	}
-	if _, err := io.WriteString(r.w, r.redact.Replace(string(line))+"\n"); err != nil {
+	if _, err := io.WriteString(r.w, r.redact(string(line))+"\n"); err != nil {
 		return hook.Outcome{}, fmt.Errorf("trace: %w", err)
 	}
 	return hook.Outcome{}, nil

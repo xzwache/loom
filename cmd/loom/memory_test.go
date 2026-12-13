@@ -24,7 +24,7 @@ func TestRunHeadlessMemory(t *testing.T) {
 		llmtest.TextReply(extracted),
 	)
 	home := te.getenv("HOME")
-	writeFile(t, userConfig(home), `{"memory": {"model": "cheap-model"}}`)
+	writeFile(t, userConfig(home), `{"memory": {"model": "cheap-model"}, `+testModels+`}`)
 	root := filepath.Join(home, ".config", "loom", "memory")
 	known := memory.Memory{Scope: memory.ScopeGlobal, Name: "go-style", Type: memory.TypeFeedback, Description: "minimal comments", Content: "Few comments."}
 	if _, err := memory.NewStore(root, te.workdir).Write(known); err != nil {

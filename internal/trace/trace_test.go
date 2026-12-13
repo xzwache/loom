@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 
 func TestRecorder(t *testing.T) {
 	var buf bytes.Buffer
-	r := New(&buf, "run-1", "sk-secret", "")
+	r := New(&buf, "run-1", strings.NewReplacer("sk-secret", "[REDACTED]").Replace)
 	r.now = func() time.Time { return time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC) }
 
 	for _, e := range []event.Event{

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xzwache/loom/internal/config"
 	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/llm/llmtest"
+	"github.com/xzwache/loom/internal/provider"
 )
 
 type testEnv struct {
@@ -20,6 +20,22 @@ type testEnv struct {
 	stdout *bytes.Buffer
 	stderr *bytes.Buffer
 	model  *llmtest.Replay
+	// keys are the API keys models were made with.
+	keys []string
+}
+
+// testModels are the models the tests use besides the built-in ones.
+const testModels = `"models": [
+	{"provider": "anthropic", "id": "test-model", "context_window": 1000000, "max_output_tokens": 128000},
+	{"provider": "anthropic", "id": "cheap-model", "context_window": 1000000, "max_output_tokens": 128000},
+	{"provider": "anthropic", "id": "review-model", "context_window": 1000000, "max_output_tokens": 128000}
+]`
+
+// testClient is an API key that may use the built-in models.
+type testClient struct{ *llmtest.Replay }
+
+func (testClient) ModelIDs(context.Context) ([]string, error) {
+	return []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-unknown"}, nil
 }
 
 func newTestEnv(t *testing.T, vars map[string]string, replies ...llmtest.Reply) *testEnv {
@@ -29,14 +45,17 @@ func newTestEnv(t *testing.T, vars map[string]string, replies ...llmtest.Reply) 
 	}
 	vars["HOME"] = t.TempDir()
 	// Memory adds a tool and a model call at the end; memory_test.go covers it.
-	writeFile(t, userConfig(vars["HOME"]), `{"memory": {"enabled": false}}`)
+	writeFile(t, userConfig(vars["HOME"]), `{"memory": {"enabled": false}, `+testModels+`}`)
 	te := &testEnv{stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}, model: llmtest.NewReplay(replies...)}
 	te.env = env{
-		stdout:   te.stdout,
-		stderr:   te.stderr,
-		getenv:   func(k string) string { return vars[k] },
-		workdir:  t.TempDir(),
-		newModel: func(config.Config) llm.Model { return te.model },
+		stdout:  te.stdout,
+		stderr:  te.stderr,
+		getenv:  func(k string) string { return vars[k] },
+		workdir: t.TempDir(),
+		newAnthropic: func(options llm.AnthropicOptions) provider.AnthropicClient {
+			te.keys = append(te.keys, options.APIKey)
+			return testClient{te.model}
+		},
 	}
 	return te
 }
@@ -112,6 +131,9 @@ func TestRunHeadless(t *testing.T) {
 		t.Errorf("out.txt = %q, %v; want the bash tool to have run in the workdir", data, err)
 	}
 	req := te.model.Requests()[0]
+	if len(te.keys) != 1 {
+		t.Errorf("made %d clients, want one for every job", len(te.keys))
+	}
 	if req.Model != "test-model" || !strings.Contains(req.System, te.workdir) || len(req.Tools) != 8 {
 		t.Errorf("first request = model %q, system %q, %d tools", req.Model, req.System, len(req.Tools))
 	}

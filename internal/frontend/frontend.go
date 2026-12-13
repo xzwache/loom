@@ -64,8 +64,9 @@ type Session struct {
 	mu    sync.Mutex // orders updates, guards state
 	state state
 
-	modelMu sync.Mutex // guards model, read while prompts run
-	model   string
+	modelMu       sync.Mutex // guards model and contextWindow, read while prompts run
+	model         llm.ModelRef
+	contextWindow int
 }
 
 // Open builds the conversation. Updates start during Open, so a UI sees
@@ -85,7 +86,8 @@ func Open(ctx context.Context, cfg config.Config, opts app.Options, ui UI) (*Ses
 	if err != nil {
 		return nil, err
 	}
-	session.conversation, session.model = conv, conv.Model()
+	session.conversation = conv
+	session.keepModel(conv)
 	return session, nil
 }
 
@@ -124,7 +126,12 @@ func (s *Session) DescribeTool(name string, input json.RawMessage) (string, tool
 	return s.getConversation().DescribeTool(name, input)
 }
 
-func (s *Session) ContextWindow() int { return s.cfg.Compaction.ContextWindow }
+// ContextWindow follows the current model.
+func (s *Session) ContextWindow() int {
+	s.modelMu.Lock()
+	defer s.modelMu.Unlock()
+	return s.contextWindow
+}
 
 // ID changes on /clear.
 func (s *Session) ID() (string, error) {
@@ -150,33 +157,37 @@ func (s *Session) getConversation() *app.Conversation {
 	return s.conversation
 }
 
-// Models are the models a UI may switch to: the current one, the config's
-// model, then the config's list.
-func (s *Session) Models() []string {
-	models := []string{s.Model()}
-	for _, m := range append([]string{s.cfg.Model}, s.cfg.Models...) {
-		if !slices.Contains(models, m) {
-			models = append(models, m)
+// Models are the models a UI may switch to, the current one first.
+func (s *Session) Models() []llm.ModelRef {
+	current := s.Model()
+	models := []llm.ModelRef{current}
+	for _, model := range s.opts.Catalog.Models() {
+		if model != current {
+			models = append(models, model)
 		}
 	}
 	return models
 }
 
-func (s *Session) Model() string {
+func (s *Session) Model() llm.ModelRef {
 	s.modelMu.Lock()
 	defer s.modelMu.Unlock()
 	return s.model
 }
 
+func (s *Session) keepModel(conversation *app.Conversation) {
+	s.modelMu.Lock()
+	defer s.modelMu.Unlock()
+	s.model, s.contextWindow = conversation.Model(), conversation.ContextWindow()
+}
+
 // SetModel fails with ErrBusy while a prompt runs.
-func (s *Session) SetModel(ctx context.Context, model string) error {
+func (s *Session) SetModel(ctx context.Context, model llm.ModelRef) error {
 	return s.whileIdleErr(func() error {
 		if err := s.conversation.SetModel(ctx, model); err != nil {
 			return err
 		}
-		s.modelMu.Lock()
-		s.model = model
-		s.modelMu.Unlock()
+		s.keepModel(s.conversation)
 		return nil
 	})
 }
@@ -250,9 +261,7 @@ func (s *Session) restart(ctx context.Context, reason EndReason) (llm.Usage, err
 	s.convMu.Lock()
 	s.conversation, s.closed = conv, false
 	s.convMu.Unlock()
-	s.modelMu.Lock()
-	s.model = conv.Model()
-	s.modelMu.Unlock()
+	s.keepModel(conv)
 	s.mu.Lock()
 	s.state = state{}
 	s.mu.Unlock()
