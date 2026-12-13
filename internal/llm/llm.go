@@ -22,6 +22,7 @@ type Request struct {
 	Messages  []Message
 	Tools     []ToolSpec
 	MaxTokens int
+	Effort    Effort
 }
 
 type Response struct {
