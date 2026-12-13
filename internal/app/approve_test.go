@@ -9,6 +9,8 @@ import (
 
 	"github.com/xzwache/loom/internal/agent"
 	"github.com/xzwache/loom/internal/config"
+	"github.com/xzwache/loom/internal/event"
+	"github.com/xzwache/loom/internal/hook"
 	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/llm/llmtest"
 )
@@ -93,5 +95,41 @@ func TestAllowAlwaysNotOffered(t *testing.T) {
 	r := msgs[2].Content[0].(llm.ToolResult)
 	if want := "denied: approval failed: allow always was not offered for this call"; r.Content != want {
 		t.Errorf("result = %q, want %q", r.Content, want)
+	}
+}
+
+func TestSetModel(t *testing.T) {
+	cfg := config.Default()
+	cfg.Model = "test-model"
+	opts := Options{
+		Workdir: t.TempDir(),
+		Dirs:    Dirs{Home: t.TempDir(), User: t.TempDir(), State: t.TempDir()},
+		Model:   llmtest.NewReplay(),
+	}
+	conv, err := Build(context.Background(), cfg, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conv.Close()
+	var switched []string
+	hook.On(conv.hooks, func(_ context.Context, e event.PostModelSwitch) (hook.Outcome, error) {
+		switched = append(switched, e.From+">"+e.To)
+		return hook.Outcome{}, nil
+	})
+	hook.On(conv.hooks, func(_ context.Context, e event.PreModelSwitch) (hook.Outcome, error) {
+		if e.To == "forbidden" {
+			return hook.Outcome{Block: true, Reason: "too expensive"}, nil
+		}
+		return hook.Outcome{}, nil
+	})
+
+	if err := conv.SetModel(context.Background(), "cheap"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conv.SetModel(context.Background(), "forbidden"); err == nil {
+		t.Error("a hook's block did not stop the switch")
+	}
+	if conv.Model() != "cheap" || conv.Session.Model != "cheap" || !cmp.Equal(switched, []string{"test-model>cheap"}) {
+		t.Errorf("model %s, session model %s, switches %v", conv.Model(), conv.Session.Model, switched)
 	}
 }

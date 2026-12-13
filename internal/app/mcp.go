@@ -17,6 +17,8 @@ import (
 // MCPFile is the MCP server list, in the user's loom folder and the workspace root.
 const MCPFile = "mcp.json"
 
+const replacedReason = "the client sent a server of the same name"
+
 const untrustedReason = "project server not in mcp.enabled_project_servers of the user config"
 
 // addMCP starts the servers from the user's mcp.json and the workspace's
@@ -28,6 +30,13 @@ func (b *builder) addMCP(ctx context.Context) error {
 	servers, err := mcp.Load(b.userPath(MCPFile), filepath.Join(b.ws.Dir(), "."+MCPFile), b.cfg.MCP.EnabledProjectServers, env)
 	if err != nil {
 		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(b.opts.ClientMCP)) {
+		replaced, ok := servers.Override(name, b.opts.ClientMCP[name], mcp.Client, env)
+		if ok {
+			b.app.log.Warn("mcp server skipped", "server", name, "source", replaced, "reason", replacedReason)
+			b.app.hooks.Notify(ctx, event.MCPServerSkipped{Server: name, Source: string(replaced), Reason: replacedReason})
+		}
 	}
 	for _, name := range servers.Untrusted {
 		b.app.log.Warn("mcp server skipped", "server", name, "reason", untrustedReason)
