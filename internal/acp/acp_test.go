@@ -19,6 +19,7 @@ import (
 	"github.com/xzwache/loom/internal/frontend"
 	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/llm/llmtest"
+	"github.com/xzwache/loom/internal/provider/providertest"
 )
 
 type scriptedClient struct {
@@ -161,9 +162,9 @@ func serve(t *testing.T, client *scriptedClient, replies ...llmtest.Reply) *test
 	backend := Backend{
 		Open: func(ctx context.Context, request OpenRequest, ui frontend.UI) (*frontend.Session, error) {
 			cfg := config.Default()
-			cfg.Model = "test-model"
+			cfg.Model = llm.ModelRef{ID: "test-model"}
 			cfg.Memory = config.Memory{}
-			opts := app.Options{Workdir: request.Workdir, Dirs: dirs, Model: model, Resume: request.ResumeSessionID, ClientMCP: request.MCPServers}
+			opts := app.Options{Workdir: request.Workdir, Dirs: dirs, Catalog: providertest.Catalog(model, "test-model", "claude-haiku-5-5"), Resume: request.ResumeSessionID, ClientMCP: request.MCPServers}
 			return frontend.Open(ctx, cfg, opts, ui)
 		},
 		Sessions: func(ctx context.Context, workdir string) ([]app.SessionInfo, error) {
@@ -367,7 +368,7 @@ func TestModesAndModels(t *testing.T) {
 	if session.Modes == nil || session.Modes.CurrentModeId != "default" || len(session.Modes.AvailableModes) != 4 {
 		t.Errorf("modes = %+v", session.Modes)
 	}
-	if got := current(session.ConfigOptions); !cmp.Equal(got, map[string]string{"mode": "default", "model": "test-model"}) {
+	if got := current(session.ConfigOptions); !cmp.Equal(got, map[string]string{"mode": "default", "model": "test/test-model"}) {
 		t.Errorf("options = %v", got)
 	}
 	client.reset()
@@ -383,8 +384,8 @@ func TestModesAndModels(t *testing.T) {
 		return response.ConfigOptions
 	}
 	set("mode", "plan")
-	got := current(set("model", "claude-haiku-5-5"))
-	if want := map[string]string{"mode": "plan", "model": "claude-haiku-5-5"}; !cmp.Equal(got, want) {
+	got := current(set("model", "test/claude-haiku-5-5"))
+	if want := map[string]string{"mode": "plan", "model": "test/claude-haiku-5-5"}; !cmp.Equal(got, want) {
 		t.Errorf("options after setting = %v, want %v", got, want)
 	}
 	if want := []string{"mode", "options"}; !cmp.Equal(client.kinds(), want) {
@@ -392,6 +393,13 @@ func TestModesAndModels(t *testing.T) {
 	}
 	if _, err := harness.connection.SetSessionMode(context.Background(), sdk.SetSessionModeRequest{SessionId: session.SessionId, ModeId: "nope"}); err == nil {
 		t.Error("unknown mode accepted")
+	}
+
+	_, err = harness.connection.SetSessionConfigOption(context.Background(), sdk.SetSessionConfigOptionRequest{
+		ValueId: &sdk.SetSessionConfigOptionValueId{SessionId: session.SessionId, ConfigId: "model", Value: "nope/claude-haiku-5-5"},
+	})
+	if err == nil {
+		t.Error("a model that was not offered was accepted")
 	}
 
 	prompt(t, harness.connection, session.SessionId, "hi")

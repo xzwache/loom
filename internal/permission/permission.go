@@ -50,9 +50,9 @@ func New(s Settings, dir, home string) (*Policy, error) {
 	ws := newWorkspace(dir, home)
 	p.guards = map[string]ToolGuard{
 		tool.Bash:  bashGuard{policy: p, floor: floor},
-		tool.Read:  fileGuard{policy: p, ws: ws, tool: tool.Read, access: ReadOnly},
-		tool.Edit:  fileGuard{policy: p, ws: ws, tool: tool.Edit, access: Edits},
-		tool.Write: fileGuard{policy: p, ws: ws, tool: tool.Write, access: Edits},
+		tool.Read:  fileGuard{policy: p, floor: floor, ws: ws, tool: tool.Read, access: ReadOnly},
+		tool.Edit:  fileGuard{policy: p, floor: floor, ws: ws, tool: tool.Edit, access: Edits},
+		tool.Write: fileGuard{policy: p, floor: floor, ws: ws, tool: tool.Write, access: Edits},
 		tool.Glob:  plainGuard{policy: p, tool: tool.Glob, access: ReadOnly},
 		// These change only loom's own state. A subagent's own tool calls
 		// are checked like any other.

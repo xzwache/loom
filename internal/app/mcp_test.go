@@ -15,6 +15,7 @@ import (
 	"github.com/xzwache/loom/internal/config"
 	"github.com/xzwache/loom/internal/event"
 	"github.com/xzwache/loom/internal/hook"
+	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/llm/llmtest"
 )
 
@@ -42,8 +43,8 @@ func buildWithMCP(t *testing.T, cfg config.Config, userMCP, projectMCP string) (
 	if projectMCP != "" {
 		writeFile(t, filepath.Join(workdir, "."+MCPFile), projectMCP)
 	}
-	cfg.Model = "test-model"
-	b := newBuilder(cfg, Options{Workdir: workdir, Dirs: Dirs{Home: t.TempDir(), User: user, State: t.TempDir()}, Model: llmtest.NewReplay()})
+	cfg.Model = llm.ModelRef{ID: "test-model"}
+	b := newBuilder(cfg, Options{Workdir: workdir, Dirs: Dirs{Home: t.TempDir(), User: user, State: t.TempDir()}, Catalog: testCatalog(llmtest.NewReplay())})
 	var events []event.Event
 	b.app.hooks.OnAll(hook.Func(func(_ context.Context, e event.Event) (hook.Outcome, error) {
 		if strings.HasPrefix(string(e.Name()), "MCP") {
@@ -141,8 +142,8 @@ func TestSubagentToolsNameMCPServers(t *testing.T) {
 
 	cfg.Subagent.Tools = []string{"read", "nope"}
 	workdir := t.TempDir()
-	cfg.Model = "test-model"
-	_, err := Build(context.Background(), cfg, Options{Workdir: workdir, Dirs: Dirs{Home: t.TempDir(), User: t.TempDir(), State: t.TempDir()}, Model: llmtest.NewReplay()})
+	cfg.Model = llm.ModelRef{ID: "test-model"}
+	_, err := Build(context.Background(), cfg, Options{Workdir: workdir, Dirs: Dirs{Home: t.TempDir(), User: t.TempDir(), State: t.TempDir()}, Catalog: testCatalog(llmtest.NewReplay())})
 	if err == nil || !strings.Contains(err.Error(), `unknown tool "nope"`) {
 		t.Errorf("Build with an unknown built-in tool = %v, want error", err)
 	}

@@ -12,15 +12,22 @@ import (
 	"github.com/xzwache/loom/internal/config"
 	"github.com/xzwache/loom/internal/event"
 	"github.com/xzwache/loom/internal/hook"
+	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/llm/llmtest"
+	"github.com/xzwache/loom/internal/provider"
+	"github.com/xzwache/loom/internal/provider/providertest"
 	"github.com/xzwache/loom/internal/session"
 )
 
+func testCatalog(model llm.Model) *provider.Catalog {
+	return providertest.Catalog(model, "test-model", "cheap", "forbidden")
+}
+
 func TestBuildAndRun(t *testing.T) {
 	cfg := config.Default()
-	cfg.Model = "test-model"
+	cfg.Model = llm.ModelRef{ID: "test-model"}
 	dirs := Dirs{Home: t.TempDir(), User: t.TempDir(), State: t.TempDir()}
-	opts := Options{Workdir: t.TempDir(), Dirs: dirs, Model: llmtest.NewReplay(llmtest.TextReply("hi"))}
+	opts := Options{Workdir: t.TempDir(), Dirs: dirs, Catalog: testCatalog(llmtest.NewReplay(llmtest.TextReply("hi")))}
 
 	a, err := Build(context.Background(), cfg, opts)
 	if err != nil {
@@ -42,7 +49,7 @@ func TestBuildAndRun(t *testing.T) {
 }
 
 func TestBuildFailsOnMissingWorkdir(t *testing.T) {
-	opts := Options{Workdir: "/does/not/exist", Model: llmtest.NewReplay()}
+	opts := Options{Workdir: "/does/not/exist", Catalog: testCatalog(llmtest.NewReplay())}
 	if _, err := Build(context.Background(), config.Default(), opts); err == nil {
 		t.Error("Build succeeded without a workspace")
 	}
@@ -53,8 +60,8 @@ func TestBuildIgnoresFailingNoticeHooks(t *testing.T) {
 	writeFile(t, filepath.Join(workdir, ProjectDir, "skills", "release", "SKILL.md"), "---\nname: release\ndescription: Cut a release.\n---\nTag.\n")
 	writeFile(t, filepath.Join(workdir, "AGENTS.md"), "Be brief.\n")
 	cfg := config.Default()
-	cfg.Model = "test-model"
-	opts := Options{Workdir: workdir, Dirs: Dirs{User: t.TempDir(), State: t.TempDir()}, Model: llmtest.NewReplay()}
+	cfg.Model = llm.ModelRef{ID: "test-model"}
+	opts := Options{Workdir: workdir, Dirs: Dirs{User: t.TempDir(), State: t.TempDir()}, Catalog: testCatalog(llmtest.NewReplay())}
 
 	b := newBuilder(cfg, opts)
 	var failed []event.Name

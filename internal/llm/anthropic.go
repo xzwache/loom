@@ -62,14 +62,27 @@ func (a *Anthropic) Stream(ctx context.Context, req Request) iter.Seq2[StreamEve
 			}
 		}
 		if err := stream.Err(); err != nil {
-			yield(nil, apiError(err))
+			yield(nil, apiError("stream message", err))
 		}
 	}
 }
 
+// ModelIDs are the models the key may use.
+func (a *Anthropic) ModelIDs(ctx context.Context) ([]string, error) {
+	var ids []string
+	models := a.client.Models.ListAutoPaging(ctx, anthropic.ModelListParams{})
+	for models.Next() {
+		ids = append(ids, models.Current().ID)
+	}
+	if err := models.Err(); err != nil {
+		return nil, apiError("list models", err)
+	}
+	return ids, nil
+}
+
 // apiError turns the SDK's error for a non-2xx response into an APIError.
 // The SDK retries only before a stream starts; an error mid-stream is final.
-func apiError(err error) error {
+func apiError(action string, err error) error {
 	var apiErr *anthropic.Error
 	if errors.As(err, &apiErr) {
 		return &APIError{
@@ -79,7 +92,7 @@ func apiError(err error) error {
 			Message:    apiErr.Error(),
 		}
 	}
-	return fmt.Errorf("stream message: %w", err)
+	return fmt.Errorf("%s: %w", action, err)
 }
 
 // streamTranslator turns Anthropic's server events into StreamEvents. Usage
@@ -169,6 +182,9 @@ func toParams(req Request) (anthropic.MessageNewParams, error) {
 		MaxTokens: int64(req.MaxTokens),
 		// Caches the whole prefix up to the last block on every turn.
 		CacheControl: anthropic.NewCacheControlEphemeralParam(),
+	}
+	if req.Effort != "" {
+		params.OutputConfig = anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffort(req.Effort)}
 	}
 	if req.System != "" {
 		params.System = []anthropic.TextBlockParam{{Text: req.System}}

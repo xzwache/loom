@@ -16,6 +16,7 @@ import (
 	"github.com/xzwache/loom/internal/event"
 	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/llm/llmtest"
+	"github.com/xzwache/loom/internal/provider/providertest"
 )
 
 // recorder is a UI that keeps every update; onUpdate, if set, runs on each.
@@ -47,12 +48,12 @@ func (r *recorder) kinds() []string {
 func open(t *testing.T, ui UI, replies ...llmtest.Reply) *Session {
 	t.Helper()
 	cfg := config.Default()
-	cfg.Model = "test-model"
+	cfg.Model = llm.ModelRef{ID: "test-model"}
 	cfg.Memory = config.Memory{} // ending a session would call the model to extract memories
 	opts := app.Options{
 		Workdir: t.TempDir(),
 		Dirs:    app.Dirs{Home: t.TempDir(), User: t.TempDir(), State: t.TempDir()},
-		Model:   llmtest.NewReplay(replies...),
+		Catalog: providertest.Catalog(llmtest.NewReplay(replies...), "test-model", "other-model"),
 	}
 	s, err := Open(context.Background(), cfg, opts, ui)
 	if err != nil {

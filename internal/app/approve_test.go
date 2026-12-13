@@ -22,7 +22,7 @@ func printf(id, text string) llm.ToolUse {
 
 func TestAllowAlwaysStopsAskingForLikeCommands(t *testing.T) {
 	cfg := config.Default()
-	cfg.Model = "test-model"
+	cfg.Model = llm.ModelRef{ID: "test-model"}
 	cfg.Memory = config.Memory{}
 	model := llmtest.NewReplay(
 		llmtest.Reply{Response: llm.Response{Content: []llm.Block{printf("t1", "hi")}, StopReason: llm.StopToolUse}},
@@ -33,7 +33,7 @@ func TestAllowAlwaysStopsAskingForLikeCommands(t *testing.T) {
 	opts := Options{
 		Workdir: t.TempDir(),
 		Dirs:    Dirs{Home: t.TempDir(), User: t.TempDir(), State: t.TempDir()},
-		Model:   model,
+		Catalog: testCatalog(model),
 		Approve: func(_ context.Context, a agent.Approval) (agent.Answer, error) {
 			asked = append(asked, a)
 			return agent.AllowAlways, nil
@@ -70,7 +70,7 @@ func TestAllowAlwaysStopsAskingForLikeCommands(t *testing.T) {
 
 func TestAllowAlwaysNotOffered(t *testing.T) {
 	cfg := config.Default()
-	cfg.Model = "test-model"
+	cfg.Model = llm.ModelRef{ID: "test-model"}
 	cfg.Permissions.Ask = []string{"Bash(printf *)"}
 	model := llmtest.NewReplay(
 		llmtest.Reply{Response: llm.Response{Content: []llm.Block{printf("t1", "hi")}, StopReason: llm.StopToolUse}},
@@ -79,7 +79,7 @@ func TestAllowAlwaysNotOffered(t *testing.T) {
 	opts := Options{
 		Workdir: t.TempDir(),
 		Dirs:    Dirs{Home: t.TempDir(), User: t.TempDir(), State: t.TempDir()},
-		Model:   model,
+		Catalog: testCatalog(model),
 		Approve: func(context.Context, agent.Approval) (agent.Answer, error) { return agent.AllowAlways, nil },
 	}
 	conv, err := Build(context.Background(), cfg, opts)
@@ -100,11 +100,11 @@ func TestAllowAlwaysNotOffered(t *testing.T) {
 
 func TestSetModel(t *testing.T) {
 	cfg := config.Default()
-	cfg.Model = "test-model"
+	cfg.Model = llm.ModelRef{ID: "test-model"}
 	opts := Options{
 		Workdir: t.TempDir(),
 		Dirs:    Dirs{Home: t.TempDir(), User: t.TempDir(), State: t.TempDir()},
-		Model:   llmtest.NewReplay(),
+		Catalog: testCatalog(llmtest.NewReplay()),
 	}
 	conv, err := Build(context.Background(), cfg, opts)
 	if err != nil {
@@ -113,7 +113,7 @@ func TestSetModel(t *testing.T) {
 	defer conv.Close()
 	var switched []string
 	hook.On(conv.hooks, func(_ context.Context, e event.PostModelSwitch) (hook.Outcome, error) {
-		switched = append(switched, e.From+">"+e.To)
+		switched = append(switched, e.FromProvider+":"+e.From+">"+e.ToProvider+":"+e.To)
 		return hook.Outcome{}, nil
 	})
 	hook.On(conv.hooks, func(_ context.Context, e event.PreModelSwitch) (hook.Outcome, error) {
@@ -123,13 +123,14 @@ func TestSetModel(t *testing.T) {
 		return hook.Outcome{}, nil
 	})
 
-	if err := conv.SetModel(context.Background(), "cheap"); err != nil {
+	if err := conv.SetModel(context.Background(), llm.ModelRef{ID: "cheap"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := conv.SetModel(context.Background(), "forbidden"); err == nil {
+	if err := conv.SetModel(context.Background(), llm.ModelRef{ID: "forbidden"}); err == nil {
 		t.Error("a hook's block did not stop the switch")
 	}
-	if conv.Model() != "cheap" || conv.Session.Model != "cheap" || !cmp.Equal(switched, []string{"test-model>cheap"}) {
+	cheap := llm.ModelRef{Provider: "test", ID: "cheap"}
+	if conv.Model() != cheap || conv.Session.Model != cheap || !cmp.Equal(switched, []string{"test:test-model>test:cheap"}) {
 		t.Errorf("model %s, session model %s, switches %v", conv.Model(), conv.Session.Model, switched)
 	}
 }

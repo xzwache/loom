@@ -17,6 +17,7 @@ import (
 	"github.com/xzwache/loom/internal/config"
 	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/permission"
+	"github.com/xzwache/loom/internal/provider"
 )
 
 var version = "dev"
@@ -30,12 +31,13 @@ const (
 )
 
 type env struct {
-	stdin    io.Reader
-	stdout   io.Writer
-	stderr   io.Writer
-	getenv   func(string) string
-	workdir  string
-	newModel func(config.Config) llm.Model
+	stdin        io.Reader
+	stdout       io.Writer
+	stderr       io.Writer
+	getenv       func(string) string
+	workdir      string
+	newAnthropic func(llm.AnthropicOptions) provider.AnthropicClient
+	openTerminal func(context.Context) (provider.Terminal, bool)
 }
 
 func main() {
@@ -46,26 +48,27 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], env{
-		stdin:    os.Stdin,
-		stdout:   os.Stdout,
-		stderr:   os.Stderr,
-		getenv:   os.Getenv,
-		workdir:  workdir,
-		newModel: newAnthropic,
+		stdin:        os.Stdin,
+		stdout:       os.Stdout,
+		stderr:       os.Stderr,
+		getenv:       os.Getenv,
+		workdir:      workdir,
+		newAnthropic: func(options llm.AnthropicOptions) provider.AnthropicClient { return llm.NewAnthropic(options) },
+		openTerminal: func(ctx context.Context) (provider.Terminal, bool) { return openTerminal(ctx, os.Stdin, os.Stderr) },
 	})
 	stop()
 	os.Exit(code)
 }
 
-func newAnthropic(cfg config.Config) llm.Model {
-	return llm.NewAnthropic(llm.AnthropicOptions{
-		APIKey:     cfg.APIKey.Reveal(),
-		Timeout:    cfg.RequestTimeout.Std(),
-		MaxRetries: cfg.MaxRetries,
-	})
-}
-
 func run(ctx context.Context, args []string, e env) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "login":
+			return runLogin(ctx, args[1:], e)
+		case "logout":
+			return runLogout(ctx, args[1:], e)
+		}
+	}
 	serveACP := len(args) > 0 && args[0] == "acp"
 	if serveACP {
 		args = args[1:]
@@ -147,11 +150,6 @@ func run(ctx context.Context, args []string, e env) int {
 			return exitError
 		}
 		return exitOK
-	}
-
-	if cfg.APIKey == "" {
-		fmt.Fprintf(e.stderr, "loom: %s is not set\n", config.EnvAPIKey)
-		return exitError
 	}
 
 	return runHeadless(ctx, cfg, headlessOptions{task: *task, jsonOut: *jsonOut, trace: *traceRun, resume: *resume, latest: *latest}, log, e)

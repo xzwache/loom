@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/xzwache/loom/internal/agent"
+	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/session"
 )
 
@@ -16,7 +17,7 @@ const (
 )
 
 // findSession returns the session to run in and how it started.
-func findSession(ctx context.Context, store session.Store, opts Options, cwd, model string) (session.Session, string, error) {
+func findSession(ctx context.Context, store session.Store, opts Options, cwd string, model llm.ModelRef) (session.Session, string, error) {
 	switch {
 	case opts.Resume != "":
 		s, err := store.Load(ctx, opts.Resume)

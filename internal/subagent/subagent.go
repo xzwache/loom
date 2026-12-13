@@ -25,9 +25,8 @@ const TypeGeneral = "general-purpose"
 
 // Tool starts subagents of the types it was built with.
 type Tool struct {
-	template agent.Agent
-	types    map[string]prepared
-	spec     llm.ToolSpec
+	types map[string]prepared
+	spec  llm.ToolSpec
 	// LiveContext, if set, is added to each subagent's prompt when it
 	// starts, for parts that change during a session, such as the memory
 	// list.
@@ -36,23 +35,25 @@ type Tool struct {
 
 type prepared struct {
 	Type
-	tools *tool.Registry
+	template agent.Agent
+	tools    *tool.Registry
 }
 
 // New prepares the agent tool. template holds what every subagent shares: the
 // model client, limits and hooks; its Tools are every tool a subagent may get
 // and must not include the agent tool, so subagents cannot start their own;
-// its System is appended after each type's prompt.
+// its System is appended after each type's prompt. SetTemplate gives a type a
+// model of its own.
 func New(template agent.Agent, types []Type) (*Tool, error) {
 	all := template.Tools
 	if all == nil {
 		all, _ = tool.NewRegistry()
 	}
 	types = slices.SortedFunc(slices.Values(types), func(a, b Type) int { return strings.Compare(a.Name, b.Name) })
-	t := &Tool{template: template, types: map[string]prepared{}}
+	t := &Tool{types: map[string]prepared{}}
 	var names, list []string
 	for _, typ := range types {
-		t.types[typ.Name] = prepared{Type: typ, tools: typeTools(all, typ, template.Log)}
+		t.types[typ.Name] = prepared{Type: typ, template: template, tools: typeTools(all, typ, template.Log)}
 		names = append(names, typ.Name)
 		list = append(list, "- "+typ.Name+": "+typ.Description)
 	}
@@ -84,6 +85,13 @@ func New(template agent.Agent, types []Type) (*Tool, error) {
 		}`),
 	}
 	return t, nil
+}
+
+// SetTemplate replaces the template of one type. The type keeps its tools.
+func (t *Tool) SetTemplate(typeName string, template agent.Agent) {
+	typ := t.types[typeName]
+	typ.template = template
+	t.types[typeName] = typ
 }
 
 // typeTools limits a type to the subagent tools it lists. Tools the
@@ -139,9 +147,8 @@ func (t *Tool) Run(ctx context.Context, input json.RawMessage) (string, error) {
 		return "", fmt.Errorf("unknown subagent_type %q", in.SubagentType)
 	}
 
-	a := t.template
+	a := typ.template
 	a.Subagent = event.Agent{ID: newID(), Type: typ.Name}
-	a.ModelID = cmp.Or(typ.Model, a.ModelID)
 	if budget := budgetFor(in.MaxTokens, a.Budget.MaxTokens); budget != in.MaxTokens && in.MaxTokens > 0 && a.Log != nil {
 		a.Log.Info("subagent max_tokens capped", "requested", in.MaxTokens, "limit", budget)
 	}

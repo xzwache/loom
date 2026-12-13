@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/xzwache/loom/internal/frontmatter"
+	"github.com/xzwache/loom/internal/llm"
 )
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -20,7 +21,8 @@ func ParseType(path string, data []byte) (Type, error) {
 	t := Type{
 		Name:        doc.Fields["name"],
 		Description: doc.Fields["description"],
-		Model:       doc.Fields["model"],
+		Model:       llm.ModelRef{Provider: doc.Fields["provider"], ID: doc.Fields["model"]},
+		Effort:      llm.Effort(doc.Fields["effort"]),
 		Prompt:      doc.Body,
 		Path:        path,
 	}
@@ -35,6 +37,11 @@ func ParseType(path string, data []byte) (Type, error) {
 		return Type{}, fmt.Errorf("%s: description is empty", path)
 	case t.Prompt == "":
 		return Type{}, fmt.Errorf("%s: prompt is empty", path)
+	case t.Model.Provider != "" && t.Model.ID == "":
+		return Type{}, fmt.Errorf("%s: provider is set without model", path)
+	}
+	if err := t.Effort.Validate(); err != nil {
+		return Type{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return t, nil
 }

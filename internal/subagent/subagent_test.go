@@ -133,11 +133,14 @@ func TestRunType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	types = append(types, Type{Name: "cheap", Description: "d", Prompt: "You are cheap.", Model: "small", Tools: []string{tool.Read}})
-	tl, err := New(agent.Agent{Model: model, ModelID: "big", Tools: all, Budget: agent.Budget{MaxTurns: 2}}, types)
+	types = append(types, Type{Name: "cheap", Description: "d", Prompt: "You are cheap.", Tools: []string{tool.Read}})
+	template := agent.Agent{Model: model, ModelID: "big", Tools: all, Budget: agent.Budget{MaxTurns: 2}}
+	tl, err := New(template, types)
 	if err != nil {
 		t.Fatal(err)
 	}
+	template.ModelID, template.Effort = "small", llm.EffortLow
+	tl.SetTemplate("cheap", template)
 	if spec := tl.Spec(); !strings.Contains(spec.Description, "- explore: Read-only") || !strings.Contains(string(spec.InputSchema), `"enum": ["cheap","explore","general-purpose"]`) {
 		t.Errorf("spec does not list the types: %s\n%s", spec.Description, spec.InputSchema)
 	}
@@ -146,7 +149,7 @@ func TestRunType(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := model.Requests()[0]
-	if req.Model != "small" || req.System != "You are cheap." || len(req.Tools) != 1 || req.Tools[0].Name != tool.Read {
+	if req.Model != "small" || req.Effort != llm.EffortLow || req.System != "You are cheap." || len(req.Tools) != 1 || req.Tools[0].Name != tool.Read {
 		t.Errorf("request = model %q, system %q, tools %v", req.Model, req.System, req.Tools)
 	}
 }

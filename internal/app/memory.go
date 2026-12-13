@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"sync/atomic"
 
@@ -55,10 +54,10 @@ func (b *builder) addMemory(context.Context) error {
 		cfg:   b.cfg.Memory,
 		store: store,
 		helper: memory.Helper{
-			Model:     b.opts.Model,
-			ModelID:   cmp.Or(b.cfg.Memory.Model, b.cfg.Subagent.Model, b.cfg.Model),
-			MaxTokens: b.cfg.MaxTokens,
-			MaxInput:  b.cfg.Compaction.ContextWindow * 2,
+			Model:     b.models.memory.client,
+			ModelID:   b.models.memory.Ref.ID,
+			MaxTokens: b.models.memory.outputLimit(b.cfg.MaxTokens),
+			MaxInput:  min(b.cfg.Compaction.ContextWindow, b.models.memory.Info.ContextWindow) * 2,
 		},
 		from: len(b.app.Session.History.Messages()),
 	}

@@ -1,0 +1,294 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/xzwache/loom/internal/app"
+	"github.com/xzwache/loom/internal/config"
+	"github.com/xzwache/loom/internal/llm"
+	"github.com/xzwache/loom/internal/provider"
+)
+
+// login is what loom login and loom logout work with.
+type login struct {
+	providers provider.List
+	models    map[string][]llm.ModelInfo // provider -> the models in the config
+	files     []config.File
+	getenv    func(string) string
+}
+
+func newLogin(e env) (login, error) {
+	files := config.DefaultPaths(app.UserDirs(e.getenv).User, e.workdir)
+	cfg, err := config.Read(files, e.getenv)
+	if err != nil {
+		return login{}, err
+	}
+	return login{
+		providers: newProviders(cfg, &provider.Secrets{}, e),
+		models:    cfg.ModelsByProvider(),
+		files:     files,
+		getenv:    e.getenv,
+	}, nil
+}
+
+func runLogin(ctx context.Context, args []string, e env) int {
+	flags := flag.NewFlagSet("loom login", flag.ContinueOnError)
+	flags.SetOutput(e.stderr)
+	list := flags.Bool("list", false, "print each provider and its status, and ask nothing")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		return exitUsage
+	}
+	if flags.NArg() > 1 || (*list && flags.NArg() > 0) {
+		fmt.Fprintln(e.stderr, "loom: usage: loom login [-list] or loom login <provider>")
+		return exitUsage
+	}
+
+	l, err := newLogin(e)
+	if err != nil {
+		return fail(e, err)
+	}
+	if *list {
+		l.list(ctx, e.stdout)
+		return exitOK
+	}
+	if err := l.signIn(ctx, flags.Arg(0), e); err != nil {
+		return fail(e, err)
+	}
+	return exitOK
+}
+
+func runLogout(ctx context.Context, args []string, e env) int {
+	l, err := newLogin(e)
+	if err != nil {
+		return fail(e, err)
+	}
+	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+		fmt.Fprintf(e.stderr, "loom: usage: loom logout <provider>; loom has: %s\n", strings.Join(l.providers.Names(), ", "))
+		return exitUsage
+	}
+	if err := l.signOut(ctx, args[0], e.stdout); err != nil {
+		return fail(e, err)
+	}
+	return exitOK
+}
+
+func fail(e env, err error) int {
+	fmt.Fprintf(e.stderr, "loom: %v\n", err)
+	if errors.Is(err, errInterrupted) {
+		return exitInterrupted
+	}
+	return exitError
+}
+
+// list prints one line per provider: name, state, account and detail, with
+// tabs between them.
+func (l login) list(ctx context.Context, out io.Writer) {
+	for _, p := range l.providers {
+		status, err := p.Status(ctx)
+		state := "not signed in"
+		switch {
+		case err != nil:
+			state, status.Detail = "error", err.Error()
+		case status.SignedIn:
+			state = "signed in"
+		}
+		fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", p.Name(), state, status.Account, status.Detail)
+	}
+}
+
+// signIn shows the menu when name is empty.
+func (l login) signIn(ctx context.Context, name string, e env) error {
+	var chosen provider.Provider
+	if name != "" {
+		found, err := l.providers.Find(name)
+		if err != nil {
+			return err
+		}
+		chosen = found
+	}
+	terminal, ok := e.openTerminal(ctx)
+	if !ok {
+		return fmt.Errorf("loom login needs a terminal; providers: %s", strings.Join(l.providers.Names(), ", "))
+	}
+	if chosen == nil {
+		found, err := l.askProvider(ctx, terminal)
+		if err != nil {
+			return err
+		}
+		chosen = found
+	}
+	if err := chosen.SignIn(ctx, terminal); err != nil {
+		return fmt.Errorf("%s: %w", chosen.Title(), err)
+	}
+	return l.askDefaultModel(ctx, chosen, terminal)
+}
+
+func (l login) askProvider(ctx context.Context, terminal provider.Terminal) (provider.Provider, error) {
+	terminal.Say("\n  How should loom reach a model?\n")
+	for i, p := range l.providers {
+		terminal.Say(fmt.Sprintf("  %d  %-20s  %s", i+1, p.Title(), menuStatus(ctx, p)))
+	}
+	terminal.Say("")
+	answer, err := terminal.Ask(fmt.Sprintf("  Choose %s: ", numbers(len(l.providers))))
+	if err != nil {
+		return nil, err
+	}
+	i, err := choice(answer, len(l.providers))
+	if err != nil {
+		return nil, err
+	}
+	return l.providers[i], nil
+}
+
+func menuStatus(ctx context.Context, p provider.Provider) string {
+	status, err := p.Status(ctx)
+	switch {
+	case err != nil:
+		return "error: " + err.Error()
+	case !status.SignedIn:
+		return "not signed in"
+	default:
+		return "signed in (" + status.Account + ")"
+	}
+}
+
+// usableModels are the models in the config that this sign-in may use.
+func (l login) usableModels(ctx context.Context, p provider.Provider) ([]llm.ModelRef, error) {
+	ids, err := p.ModelIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", p.Title(), err)
+	}
+	var usable []llm.ModelRef
+	for _, info := range l.models[p.Name()] {
+		if slices.Contains(ids, info.ID) {
+			usable = append(usable, llm.ModelRef{Provider: p.Name(), ID: info.ID})
+		}
+	}
+	return usable, nil
+}
+
+// askDefaultModel offers the provider's models for the model line of the
+// user config, and changes it only after a yes.
+func (l login) askDefaultModel(ctx context.Context, p provider.Provider, terminal provider.Terminal) error {
+	models, err := l.usableModels(ctx, p)
+	if err != nil {
+		return err
+	}
+	if len(models) == 0 {
+		terminal.Say(`This sign-in has none of the models loom knows. Add one to "models" in ` + l.userFile() + ".")
+		return nil
+	}
+	path := l.userFile()
+	current, err := config.ModelIn(path)
+	if err != nil {
+		return err
+	}
+
+	terminal.Say("\n  Which model should loom start with?\n")
+	for i, model := range models {
+		terminal.Say(fmt.Sprintf("  %d  %s", i+1, model.ID))
+	}
+	terminal.Say("")
+	answer, err := terminal.Ask(fmt.Sprintf("  Choose %s, or Enter to keep %s: ", numbers(len(models)), describeModel(current)))
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(answer) == "" {
+		return nil
+	}
+	i, err := choice(answer, len(models))
+	if err != nil {
+		return err
+	}
+	model := models[i]
+	if model != current {
+		terminal.Say(fmt.Sprintf("\n  %s\n    model: %s -> %s", path, describeModel(current), describeModel(model)))
+		answer, err := terminal.Ask("  Change it? [y/N] ")
+		if err != nil {
+			return err
+		}
+		if !isYes(answer) {
+			terminal.Say("Not changed.")
+			return nil
+		}
+		if err := config.SetModel(path, model); err != nil {
+			return err
+		}
+	}
+	terminal.Say("loom starts with " + describeModel(model) + ".")
+	return l.warnOverride(terminal)
+}
+
+func (l login) warnOverride(terminal provider.Terminal) error {
+	override, err := config.ModelOverride(l.files, l.getenv)
+	if err != nil {
+		return err
+	}
+	if override != "" {
+		terminal.Say("But not here: " + override + " sets a model too, and wins.")
+	}
+	return nil
+}
+
+func (l login) userFile() string {
+	i := slices.IndexFunc(l.files, func(file config.File) bool { return file.User })
+	return l.files[i].Path
+}
+
+func (l login) signOut(ctx context.Context, name string, out io.Writer) error {
+	p, err := l.providers.Find(name)
+	if err != nil {
+		return err
+	}
+	if err := p.SignOut(ctx); err != nil {
+		return fmt.Errorf("%s: %w", p.Title(), err)
+	}
+	fmt.Fprintf(out, "Signed out of %s.\n", p.Title())
+	status, err := p.Status(ctx)
+	if err != nil {
+		return err
+	}
+	if status.SignedIn {
+		fmt.Fprintf(out, "loom can still use it: %s is set.\n", status.Account)
+	}
+	return nil
+}
+
+func describeModel(model llm.ModelRef) string {
+	if model.IsZero() {
+		return "(not set)"
+	}
+	return model.String()
+}
+
+func numbers(count int) string {
+	if count == 1 {
+		return "1"
+	}
+	return fmt.Sprintf("1-%d", count)
+}
+
+// choice turns the answer to a numbered menu into an index.
+func choice(answer string, count int) (int, error) {
+	answer = strings.TrimSpace(answer)
+	number, err := strconv.Atoi(answer)
+	if err != nil || number < 1 || number > count {
+		return 0, fmt.Errorf("choose %s, got %q", numbers(count), answer)
+	}
+	return number - 1, nil
+}
+
+func isYes(answer string) bool {
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes"
+}

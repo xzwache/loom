@@ -4,6 +4,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/xzwache/loom/internal/frontend"
+	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/permission"
 )
 
@@ -42,6 +43,21 @@ func modes(session *frontend.Session) *sdk.SessionModeState {
 	return state
 }
 
+// modelChoice is the one string ACP has for a model. It is never taken apart:
+// findModel compares it with the choices on offer.
+func modelChoice(model llm.ModelRef) sdk.SessionConfigValueId {
+	return sdk.SessionConfigValueId(model.Provider + "/" + model.ID)
+}
+
+func findModel(session *frontend.Session, choice sdk.SessionConfigValueId) (llm.ModelRef, bool) {
+	for _, model := range session.Models() {
+		if modelChoice(model) == choice {
+			return model, true
+		}
+	}
+	return llm.ModelRef{}, false
+}
+
 func configOptions(session *frontend.Session) []sdk.SessionConfigOption {
 	var modeChoices sdk.SessionConfigSelectOptionsUngrouped
 	for _, choice := range permissionModes {
@@ -49,11 +65,11 @@ func configOptions(session *frontend.Session) []sdk.SessionConfigOption {
 	}
 	var modelChoices sdk.SessionConfigSelectOptionsUngrouped
 	for _, choice := range session.Models() {
-		modelChoices = append(modelChoices, sdk.SessionConfigSelectOption{Value: sdk.SessionConfigValueId(choice), Name: choice})
+		modelChoices = append(modelChoices, sdk.SessionConfigSelectOption{Value: modelChoice(choice), Name: choice.ID, Description: sdk.Ptr(choice.Provider)})
 	}
 	mode := sdk.NewSessionConfigOptionSelect(sdk.SessionConfigValueId(session.Mode()), sdk.SessionConfigSelectOptions{Ungrouped: &modeChoices})
 	mode.Select.Id, mode.Select.Name, mode.Select.Category = optionMode, "Permission mode", sdk.Ptr(sdk.SessionConfigOptionCategoryMode)
-	model := sdk.NewSessionConfigOptionSelect(sdk.SessionConfigValueId(session.Model()), sdk.SessionConfigSelectOptions{Ungrouped: &modelChoices})
+	model := sdk.NewSessionConfigOptionSelect(modelChoice(session.Model()), sdk.SessionConfigSelectOptions{Ungrouped: &modelChoices})
 	model.Select.Id, model.Select.Name, model.Select.Category = optionModel, "Model", sdk.Ptr(sdk.SessionConfigOptionCategoryModel)
 	return []sdk.SessionConfigOption{mode, model}
 }

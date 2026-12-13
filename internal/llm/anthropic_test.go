@@ -148,6 +148,7 @@ func TestStreamRequest(t *testing.T) {
 		Model:     "test-model",
 		System:    "You are loom.",
 		MaxTokens: 100,
+		Effort:    EffortHigh,
 		Tools: []ToolSpec{{
 			Name:        "bash",
 			Description: "Run a command",
@@ -174,6 +175,7 @@ func TestStreamRequest(t *testing.T) {
 	const want = `{
 		"model": "test-model",
 		"max_tokens": 100,
+		"output_config": {"effort": "high"},
 		"stream": true,
 		"cache_control": {"type": "ephemeral"},
 		"system": [{"type": "text", "text": "You are loom."}],
@@ -206,6 +208,30 @@ func TestStreamRequest(t *testing.T) {
 	}`
 	if diff := cmp.Diff(decode(t, want), decode(t, string(api.lastBody))); diff != "" {
 		t.Errorf("request body mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestModelIDs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/v1/models" || r.Header.Get("X-Api-Key") != "good-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[{"type":"model","id":"claude-a"},{"type":"model","id":"claude-b"}],"has_more":false,"first_id":"claude-a","last_id":"claude-b"}`)
+	}))
+	t.Cleanup(server.Close)
+
+	got, err := NewAnthropic(AnthropicOptions{APIKey: "good-key", BaseURL: server.URL}).ModelIDs(context.Background())
+	if diff := cmp.Diff([]string{"claude-a", "claude-b"}, got); err != nil || diff != "" {
+		t.Errorf("ModelIDs error = %v, mismatch (-want +got):\n%s", err, diff)
+	}
+
+	_, err = NewAnthropic(AnthropicOptions{APIKey: "bad-key", BaseURL: server.URL}).ModelIDs(context.Background())
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusUnauthorized {
+		t.Errorf("ModelIDs with a bad key = %v, want a 401 APIError", err)
 	}
 }
 

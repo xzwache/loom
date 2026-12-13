@@ -16,13 +16,13 @@ import (
 var ErrNotFound = errors.New("session not found")
 
 type Session struct {
-	ID      string    `json:"id"`
-	Cwd     string    `json:"cwd"`
-	Model   string    `json:"model"`
-	Created time.Time `json:"created"`
-	Updated time.Time `json:"updated"`
-	Usage   llm.Usage `json:"usage"`
-	History History   `json:"history"`
+	ID      string       `json:"id"`
+	Cwd     string       `json:"cwd"`
+	Model   llm.ModelRef `json:"model"`
+	Created time.Time    `json:"created"`
+	Updated time.Time    `json:"updated"`
+	Usage   llm.Usage    `json:"usage"`
+	History History      `json:"history"`
 }
 
 type Store interface {
@@ -34,7 +34,7 @@ type Store interface {
 
 var validID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-func New(now time.Time, cwd, model string) Session {
+func New(now time.Time, cwd string, model llm.ModelRef) Session {
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
 	id := now.UTC().Format("20060102T150405") + "-" + hex.EncodeToString(b)

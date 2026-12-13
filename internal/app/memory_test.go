@@ -20,7 +20,7 @@ import (
 
 func memoryApp(t *testing.T, cfg config.Config, model *llmtest.Replay, mems ...memory.Memory) (*Conversation, *builder) {
 	t.Helper()
-	cfg.Model = "test-model"
+	cfg.Model = llm.ModelRef{ID: "test-model"}
 	workdir, user := t.TempDir(), t.TempDir()
 	store := memory.NewStore(filepath.Join(user, "memory"), workdir)
 	for _, m := range mems {
@@ -28,7 +28,7 @@ func memoryApp(t *testing.T, cfg config.Config, model *llmtest.Replay, mems ...m
 			t.Fatal(err)
 		}
 	}
-	b := newBuilder(cfg, Options{Workdir: workdir, Dirs: Dirs{User: user, State: t.TempDir()}, Model: model})
+	b := newBuilder(cfg, Options{Workdir: workdir, Dirs: Dirs{User: user, State: t.TempDir()}, Catalog: testCatalog(model)})
 	a, err := b.build(context.Background())
 	if err != nil {
 		t.Fatal(err)

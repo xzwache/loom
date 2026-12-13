@@ -30,9 +30,9 @@ func TestStores(t *testing.T) {
 			}
 
 			now := time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)
-			older := New(now, "/w", "m")
+			older := New(now, "/w", llm.ModelRef{Provider: "p", ID: "m"})
 			older.History.AddPrompt("first")
-			newer := New(now.Add(time.Minute), "/w", "m")
+			newer := New(now.Add(time.Minute), "/w", llm.ModelRef{Provider: "p", ID: "m"})
 			newer.Updated = now.Add(time.Hour)
 			newer.History.Append(
 				llm.Message{Role: llm.RoleUser, Content: []llm.Block{llm.UserText("second")}},
@@ -76,7 +76,7 @@ func TestFileStoreLoadRejectsPaths(t *testing.T) {
 
 func TestFileStorePermissions(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "s")
-	s := New(time.Now(), "/w", "m")
+	s := New(time.Now(), "/w", llm.ModelRef{Provider: "p", ID: "m"})
 	if err := NewFileStore(dir).Save(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
@@ -119,5 +119,17 @@ func TestHistoryValidate(t *testing.T) {
 	var h History
 	if err := json.Unmarshal(data, &h); err == nil {
 		t.Error("loading an invalid history: error = nil, want error")
+	}
+}
+
+func TestOldSessionsLoad(t *testing.T) {
+	dir := t.TempDir()
+	data := `{"id": "old", "cwd": "/w", "model": "claude-gone", "history": []}`
+	if err := os.WriteFile(filepath.Join(dir, "old.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewFileStore(dir).Load(context.Background(), "old")
+	if err != nil || got.Model != (llm.ModelRef{ID: "claude-gone"}) {
+		t.Errorf("Load = %+v, %v; want the plain model name", got.Model, err)
 	}
 }

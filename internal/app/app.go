@@ -20,6 +20,7 @@ import (
 	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/mcp"
 	"github.com/xzwache/loom/internal/permission"
+	"github.com/xzwache/loom/internal/provider"
 	"github.com/xzwache/loom/internal/session"
 	"github.com/xzwache/loom/internal/tool"
 )
@@ -28,7 +29,7 @@ type Options struct {
 	Version string // loom's version, sent to MCP servers
 	Workdir string
 	Dirs    Dirs
-	Model   llm.Model
+	Catalog *provider.Catalog
 	Log     *slog.Logger
 	// Trace records every event to .loom/runs/<run-id>.jsonl.
 	Trace bool
@@ -43,6 +44,8 @@ type Options struct {
 	// ClientMCP are MCP servers from the UI; they win over configured
 	// servers of the same name.
 	ClientMCP map[string]mcp.ServerConfig
+	// Redact hides credentials in the trace and the archived tool output.
+	Redact func(string) string
 }
 
 // Conversation is one session and the agent that works in it.
@@ -55,6 +58,10 @@ type Conversation struct {
 	log     *slog.Logger
 	closers []func()
 	memory  *appMemory
+	opts    Options
+	model   runnableModel
+	effort  llm.Effort
+	limits  modelLimits
 	// lastStop is how the last run ended.
 	lastStop agent.StopReason
 }
@@ -67,6 +74,7 @@ func Build(ctx context.Context, cfg config.Config, opts Options) (*Conversation,
 func (b *builder) build(ctx context.Context) (*Conversation, error) {
 	steps := []func(context.Context) error{
 		b.openWorkspace,
+		b.prepareModels,
 		b.addTools,
 		b.openSession,
 		b.startTrace,
@@ -77,7 +85,7 @@ func (b *builder) build(ctx context.Context) (*Conversation, error) {
 		b.addTasks,
 		b.startSession,
 		b.addMCP,
-		b.newCompaction,
+		b.setLimits,
 		b.addSubagents,
 		b.newAgent,
 	}
@@ -144,27 +152,43 @@ func (c *Conversation) Mode() permission.Mode { return c.policy.Mode() }
 
 func (c *Conversation) SetMode(m permission.Mode) error { return c.policy.SetMode(m) }
 
-func (c *Conversation) Model() string { return c.agent.ModelID }
+func (c *Conversation) Model() llm.ModelRef { return c.model.Ref }
+
+// ContextWindow is the current model's, as compaction uses it.
+func (c *Conversation) ContextWindow() int { return c.limits.contextWindow(c.model) }
 
 // SetModel may be blocked by a PreModelSwitch hook. Not safe while a run is
 // going.
-func (c *Conversation) SetModel(ctx context.Context, model string) error {
-	from := c.agent.ModelID
-	if model == from {
-		return nil
+func (c *Conversation) SetModel(ctx context.Context, ref llm.ModelRef) error {
+	from := c.model.Ref
+	found, err := c.opts.Catalog.Find(ref)
+	if err != nil || found.Ref == from {
+		return err
 	}
-	out, err := c.hooks.Fire(ctx, event.PreModelSwitch{From: from, To: model})
+	if err := found.Info.CheckEffort(c.effort); err != nil {
+		return err
+	}
+	client, err := c.opts.Catalog.NewModel(ctx, found)
+	if err != nil {
+		return err
+	}
+	to := found.Ref
+	out, err := c.hooks.Fire(ctx, event.PreModelSwitch{FromProvider: from.Provider, From: from.ID, ToProvider: to.Provider, To: to.ID})
 	if err != nil {
 		c.log.Warn("hook failed", "event", "PreModelSwitch", "error", err)
 	}
 	if out.Block || out.Halt {
 		return fmt.Errorf("model switch blocked by a hook: %s", out.Reason)
 	}
-	c.agent.ModelID, c.Session.Model = model, model
+	model := runnableModel{FoundModel: found, client: client}
+	if err := c.limits.apply(c.agent, model, c.effort); err != nil {
+		return err
+	}
+	c.model, c.Session.Model = model, to
 	if err := c.store.Save(context.WithoutCancel(ctx), c.Session); err != nil {
 		c.log.Warn("session not saved", "error", err)
 	}
-	c.hooks.Notify(ctx, event.PostModelSwitch{From: from, To: model})
+	c.hooks.Notify(ctx, event.PostModelSwitch{FromProvider: from.Provider, From: from.ID, ToProvider: to.Provider, To: to.ID})
 	return nil
 }
 
