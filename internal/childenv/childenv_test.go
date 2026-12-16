@@ -63,6 +63,7 @@ func TestValidate(t *testing.T) {
 		{"empty pattern", Filter{Hide: []string{""}}, "not a valid pattern"},
 		{"pattern in pass", Filter{Pass: []string{"*_TOKEN"}}, "not a variable name"},
 		{"loom's key", Filter{Pass: []string{"anthropic_api_key"}}, "never passed"},
+		{"loom's OpenAI key", Filter{Pass: []string{"OPENAI_API_KEY"}}, "never passed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -37,7 +37,7 @@ const testModels = `"models": [
 // testClient is an API key that may use the built-in models.
 type testClient struct{ *llmtest.Replay }
 
-func (testClient) ModelIDs(context.Context) ([]string, error) {
+func (testClient) GetModelIDs(context.Context) ([]string, error) {
 	return []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-unknown"}, nil
 }
 
@@ -55,7 +55,11 @@ func newTestEnv(t *testing.T, vars map[string]string, replies ...llmtest.Reply) 
 		stderr:  te.stderr,
 		getenv:  func(k string) string { return vars[k] },
 		workdir: t.TempDir(),
-		newAnthropic: func(options llm.AnthropicOptions) provider.AnthropicClient {
+		newAnthropic: func(options llm.AnthropicOptions) provider.APIClient {
+			te.keys = append(te.keys, options.APIKey)
+			return testClient{te.model}
+		},
+		newOpenAI: func(options llm.OpenAIOptions) provider.APIClient {
 			te.keys = append(te.keys, options.APIKey)
 			return testClient{te.model}
 		},

@@ -1,6 +1,6 @@
 // Package childenv builds the environment of programs loom starts: bash
 // commands, hook scripts and MCP servers. Variables that look like secrets
-// are left out unless the user passes them by name; loom's own API key is
+// are left out unless the user passes them by name; loom's own API keys are
 // never passed.
 package childenv
 
@@ -19,7 +19,7 @@ var DefaultHide = []string{
 }
 
 // alwaysHidden are loom's own secrets; Pass cannot expose them.
-var alwaysHidden = []string{"ANTHROPIC_API_KEY"}
+var alwaysHidden = []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY"}
 
 type Filter struct {
 	Hide []string `json:"hide,omitempty"`

@@ -159,6 +159,7 @@ func TestStreamRequest(t *testing.T) {
 			{Role: RoleAssistant, Content: []Block{
 				Thinking{Thinking: "check files", Signature: "sig_1"},
 				RedactedThinking{Data: "opaque"},
+				Thinking{Thinking: "OpenAI's reasoning, left out", Signature: `{"openai_reasoning_id":"rs_1"}`},
 				ToolUse{ID: "tu_1", Name: "bash", Input: json.RawMessage(`{"command":"ls"}`)},
 				ToolUse{ID: "tu_2", Name: "bash"},
 			}},
@@ -211,7 +212,7 @@ func TestStreamRequest(t *testing.T) {
 	}
 }
 
-func TestModelIDs(t *testing.T) {
+func TestGetModelIDs(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path != "/v1/models" || r.Header.Get("X-Api-Key") != "good-key" {
@@ -223,15 +224,15 @@ func TestModelIDs(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	got, err := NewAnthropic(AnthropicOptions{APIKey: "good-key", BaseURL: server.URL}).ModelIDs(context.Background())
+	got, err := NewAnthropic(AnthropicOptions{APIKey: "good-key", BaseURL: server.URL}).GetModelIDs(context.Background())
 	if diff := cmp.Diff([]string{"claude-a", "claude-b"}, got); err != nil || diff != "" {
-		t.Errorf("ModelIDs error = %v, mismatch (-want +got):\n%s", err, diff)
+		t.Errorf("GetModelIDs error = %v, mismatch (-want +got):\n%s", err, diff)
 	}
 
-	_, err = NewAnthropic(AnthropicOptions{APIKey: "bad-key", BaseURL: server.URL}).ModelIDs(context.Background())
+	_, err = NewAnthropic(AnthropicOptions{APIKey: "bad-key", BaseURL: server.URL}).GetModelIDs(context.Background())
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusUnauthorized {
-		t.Errorf("ModelIDs with a bad key = %v, want a 401 APIError", err)
+		t.Errorf("GetModelIDs with a bad key = %v, want a 401 APIError", err)
 	}
 }
 

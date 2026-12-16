@@ -36,7 +36,8 @@ type env struct {
 	stderr       io.Writer
 	getenv       func(string) string
 	workdir      string
-	newAnthropic func(llm.AnthropicOptions) provider.AnthropicClient
+	newAnthropic func(llm.AnthropicOptions) provider.APIClient
+	newOpenAI    func(llm.OpenAIOptions) provider.APIClient
 	openTerminal func(context.Context) (provider.Terminal, bool)
 }
 
@@ -53,7 +54,8 @@ func main() {
 		stderr:       os.Stderr,
 		getenv:       os.Getenv,
 		workdir:      workdir,
-		newAnthropic: func(options llm.AnthropicOptions) provider.AnthropicClient { return llm.NewAnthropic(options) },
+		newAnthropic: func(options llm.AnthropicOptions) provider.APIClient { return llm.NewAnthropic(options) },
+		newOpenAI:    func(options llm.OpenAIOptions) provider.APIClient { return llm.NewOpenAI(options) },
 		openTerminal: func(ctx context.Context) (provider.Terminal, bool) { return openTerminal(ctx, os.Stdin, os.Stderr) },
 	})
 	stop()

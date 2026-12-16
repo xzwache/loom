@@ -24,8 +24,8 @@ type Provider interface {
 	// SignOut fails with ErrNotSignedIn when there is nothing to remove.
 	SignOut(ctx context.Context) error
 
-	// ModelIDs asks the service which models this sign-in may use.
-	ModelIDs(ctx context.Context) ([]string, error)
+	// GetModelIDs asks the service which models this sign-in may use.
+	GetModelIDs(ctx context.Context) ([]string, error)
 	// NewModel makes a client for all models of this provider. It fails with
 	// ErrNotSignedIn, but does not ask the service whether the sign-in still
 	// works.
