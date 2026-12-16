@@ -1,5 +1,5 @@
 // Package acp serves loom over the Agent Client Protocol, so editors and the
-// TUI can drive it (docs/acp.md). Each ACP session is one frontend.Session.
+// TUI can drive it. Each ACP session is one frontend.Session.
 package acp
 
 import (

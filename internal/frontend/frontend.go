@@ -1,4 +1,4 @@
-// Package frontend is the API every UI drives loom through (docs/frontend.md).
+// Package frontend is the API every UI drives loom through.
 package frontend
 
 import (
