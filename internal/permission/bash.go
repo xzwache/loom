@@ -7,12 +7,12 @@ import (
 	"github.com/xzwache/loom/internal/tool"
 )
 
-// bashGuard guards shell command lines. The floor comes first; then each
+// bashGuard guards shell command lines. The hard limits come first; then each
 // command in the line (a && b | c) is decided on its own and the strictest
 // answer wins.
 type bashGuard struct {
 	policy *Policy
-	floor  *floor
+	limits *hardLimits
 	ws     workspace
 }
 
@@ -48,7 +48,7 @@ func (g bashGuard) Decide(input json.RawMessage) Verdict {
 
 // neverAllowed returns why a command line must not run in any mode, or "".
 func (g bashGuard) neverAllowed(src string, cmds []command) string {
-	if reason := g.floor.check(src, cmds); reason != "" {
+	if reason := g.limits.check(src, cmds); reason != "" {
 		return reason
 	}
 	if g.namesPrivateDir(cmds) {

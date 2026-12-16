@@ -217,12 +217,12 @@ func TestRunHeadlessPermissions(t *testing.T) {
 	}{
 		{name: "no rule asks, and -p denies", want: "denied: needs approval"},
 		{name: "plan mode", args: []string{"-permission-mode", "plan"}, want: "denied: plan mode allows only reading"},
-		{name: "floor", args: []string{"-permission-mode", "bypassPermissions"}, want: "denied: never allowed"},
+		{name: "hard limits", args: []string{"-permission-mode", "bypassPermissions"}, want: "denied: never allowed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			command := "touch x"
-			if tt.name == "floor" {
+			if tt.name == "hard limits" {
 				command = "sudo rm -rf /"
 			}
 			te := newTestEnv(t, nil,

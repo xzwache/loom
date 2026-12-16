@@ -12,7 +12,7 @@ import (
 )
 
 // CredentialsDir is the credentials folder in loom's state folder. The
-// permission floor keeps loom's file tools out of it.
+// permission hard limits keep loom's file tools out of it.
 func CredentialsDir(stateDir string) string { return filepath.Join(stateDir, "credentials") }
 
 // Credentials keeps one JSON file per provider in Dir, readable only by the

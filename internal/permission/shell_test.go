@@ -132,7 +132,7 @@ func TestRedirectsOfAGroupAreChecked(t *testing.T) {
 	}
 }
 
-func TestFloor(t *testing.T) {
+func TestHardLimits(t *testing.T) {
 	blocked := []string{
 		"rm -rf /",
 		"rm -fr ~",
@@ -147,7 +147,7 @@ func TestFloor(t *testing.T) {
 		"shutdown -h now",
 		"kill -9 -1",
 	}
-	f, err := newFloor(FloorRules{
+	limits, err := newHardLimits(HardLimits{
 		BlockedCommands: []BlockedCommand{{Command: "terraform destroy *", Reason: "destroys infrastructure"}},
 		ProtectedPaths:  []string{"/srv"},
 	})
@@ -160,20 +160,20 @@ func TestFloor(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parseCommands(%q) error: %v", src, err)
 		}
-		if f.check(src, cmds) == "" {
-			t.Errorf("floor(%q) = allowed, want blocked", src)
+		if limits.check(src, cmds) == "" {
+			t.Errorf("hard limits(%q) = allowed, want blocked", src)
 		}
 	}
 	for _, src := range []string{"rm -rf build", "rm -rf ./node_modules", "kill 123", "dd if=a of=b", "terraform plan"} {
 		cmds, _ := parseCommands(src)
-		if reason := f.check(src, cmds); reason != "" {
-			t.Errorf("floor(%q) = %q, want allowed", src, reason)
+		if reason := limits.check(src, cmds); reason != "" {
+			t.Errorf("hard limits(%q) = %q, want allowed", src, reason)
 		}
 	}
 }
 
-func TestNewFloorRejectsEmptyCommand(t *testing.T) {
-	if _, err := newFloor(FloorRules{BlockedCommands: []BlockedCommand{{Reason: "x"}}}); err == nil {
-		t.Error("newFloor with an empty command: error = nil, want error")
+func TestNewHardLimitsRejectsEmptyCommand(t *testing.T) {
+	if _, err := newHardLimits(HardLimits{BlockedCommands: []BlockedCommand{{Reason: "x"}}}); err == nil {
+		t.Error("newHardLimits with an empty command: error = nil, want error")
 	}
 }

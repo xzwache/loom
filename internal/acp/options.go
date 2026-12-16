@@ -22,7 +22,7 @@ var permissionModes = []struct {
 	{permission.ModeDefault, "Default", "ask before edits and commands no rule allows"},
 	{permission.ModeAcceptEdits, "Accept edits", "edit files without asking; ask before commands"},
 	{permission.ModePlan, "Plan", "read only: no edits, no commands that change anything"},
-	{permission.ModeBypass, "Bypass permissions", "run everything except deny rules and the floor"},
+	{permission.ModeBypass, "Bypass permissions", "run everything except deny rules and the hard limits"},
 }
 
 func validMode(id string) bool {

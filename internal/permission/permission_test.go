@@ -110,7 +110,7 @@ func TestCheck(t *testing.T) {
 		{name: "plan allows reads", mode: ModePlan, tool: "bash", input: bash("git log"), want: hook.Allow},
 		{name: "bypass allows", mode: ModeBypass, tool: "bash", input: bash("make install"), want: hook.Allow},
 		{name: "bypass keeps deny rules", mode: ModeBypass, tool: "bash", input: bash("git push"), want: hook.Deny},
-		{name: "bypass keeps the floor", mode: ModeBypass, tool: "bash", input: bash("rm -rf /"), want: hook.Deny},
+		{name: "bypass keeps the hard limits", mode: ModeBypass, tool: "bash", input: bash("rm -rf /"), want: hook.Deny},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

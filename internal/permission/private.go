@@ -23,7 +23,7 @@ func (g bashGuard) namesPrivateDir(cmds []command) bool {
 	for _, cmd := range cmds {
 		for _, text := range slices.Concat(cmd.assigns, cmd.words, cmd.reads, cmd.writes) {
 			for _, name := range ws.pathsIn(text) {
-				if g.floor.isPrivate(ws.file(name)) {
+				if g.limits.isPrivate(ws.file(name)) {
 					return true
 				}
 			}
@@ -35,7 +35,7 @@ func (g bashGuard) namesPrivateDir(cmds []command) bool {
 		name, args := words[0], words[1:]
 		if printsTree, ok := treeCommands[name]; ok && printsTree(args) {
 			for _, folder := range ws.searched(args) {
-				if g.floor.holdsPrivate(ws.file(folder)) {
+				if g.limits.holdsPrivate(ws.file(folder)) {
 					return true
 				}
 			}
@@ -103,22 +103,22 @@ func (ws workspace) searched(args []string) []string {
 }
 
 // isPrivate reports whether file is a private folder or something in it.
-func (f *floor) isPrivate(file fileTarget) bool {
-	return f.anyPrivate(file, func(file, private []string) bool { return len(file) >= len(private) })
+func (limits *hardLimits) isPrivate(file fileTarget) bool {
+	return limits.anyPrivate(file, func(file, private []string) bool { return len(file) >= len(private) })
 }
 
 // holdsPrivate reports whether a private folder is somewhere below file.
-func (f *floor) holdsPrivate(file fileTarget) bool {
-	return f.anyPrivate(file, func(file, private []string) bool { return len(file) < len(private) })
+func (limits *hardLimits) holdsPrivate(file fileTarget) bool {
+	return limits.anyPrivate(file, func(file, private []string) bool { return len(file) < len(private) })
 }
 
 // anyPrivate compares the path elements that both paths have, then asks fits.
 // It ignores case on every system: on macOS another spelling of the path opens
 // the same file.
-func (f *floor) anyPrivate(file fileTarget, fits func(file, private []string) bool) bool {
+func (limits *hardLimits) anyPrivate(file fileTarget, fits func(file, private []string) bool) bool {
 	for _, form := range file.forms {
 		elements := pathElements(form.abs)
-		for _, dir := range f.private {
+		for _, dir := range limits.private {
 			private := pathElements(dir)
 			if sameStart(elements, private) && fits(elements, private) {
 				return true
