@@ -7,7 +7,8 @@
     {"command": "poweroff *", "reason": "shuts down the machine"},
     {"command": "init 0", "reason": "shuts down the machine"},
     {"command": "init 6", "reason": "shuts down the machine"},
-    {"command": "kill * -1", "reason": "kills every process"}
+    {"command": "kill * -1", "reason": "kills every process"},
+    {"command": "security *", "reason": "reads the macOS Keychain, where loom keeps its keys"}
   ],
   "protected_paths": [
     "/", "/*", "~", "~/", "~/*", "$HOME", "${HOME}",

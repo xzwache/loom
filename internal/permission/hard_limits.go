@@ -90,8 +90,10 @@ func (limits *hardLimits) check(src string, cmds []command) string {
 			continue
 		}
 		text := strings.Join(words, " ")
+		// /usr/bin/security is matched as security too.
+		byName := strings.Join(append([]string{path.Base(words[0])}, words[1:]...), " ")
 		for _, b := range limits.blocked {
-			if b.pattern.MatchString(text) {
+			if b.pattern.MatchString(text) || b.pattern.MatchString(byName) {
 				return b.reason
 			}
 		}

@@ -145,7 +145,11 @@ func TestHardLimits(t *testing.T) {
 		":(){ :|:& };:",
 		"bomb(){ bomb|bomb& }; bomb",
 		"shutdown -h now",
+		"/sbin/shutdown -h now",
 		"kill -9 -1",
+		"security find-generic-password -s loom -a anthropic -w",
+		"/usr/bin/security dump-keychain -d",
+		"echo x | timeout 5 security -i",
 	}
 	limits, err := newHardLimits(HardLimits{
 		BlockedCommands: []BlockedCommand{{Command: "terraform destroy *", Reason: "destroys infrastructure"}},
@@ -164,7 +168,7 @@ func TestHardLimits(t *testing.T) {
 			t.Errorf("hard limits(%q) = allowed, want blocked", src)
 		}
 	}
-	for _, src := range []string{"rm -rf build", "rm -rf ./node_modules", "kill 123", "dd if=a of=b", "terraform plan"} {
+	for _, src := range []string{"rm -rf build", "rm -rf ./node_modules", "kill 123", "dd if=a of=b", "terraform plan", "cat docs/security", "grep -r security ."} {
 		cmds, _ := parseCommands(src)
 		if reason := limits.check(src, cmds); reason != "" {
 			t.Errorf("hard limits(%q) = %q, want allowed", src, reason)

@@ -15,6 +15,7 @@ import (
 	"github.com/xzwache/loom/internal/config"
 	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/provider"
+	"github.com/xzwache/loom/internal/secret"
 )
 
 // login is what loom login and loom logout work with.
@@ -32,7 +33,7 @@ func newLogin(e env) (login, error) {
 	if err != nil {
 		return login{}, err
 	}
-	l.providers = newProviders(cfg, &provider.Secrets{}, slog.New(slog.DiscardHandler), e)
+	l.providers = newProviders(cfg, &secret.Redactor{}, slog.New(slog.DiscardHandler), e)
 	l.models = cfg.ModelsByProvider()
 	return l, nil
 }

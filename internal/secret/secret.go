@@ -1,14 +1,16 @@
-package config
+// Package secret keeps credentials out of what loom prints, logs and saves.
+package secret
 
 import (
 	"log/slog"
 	"strings"
 )
 
-const redacted = "[REDACTED]"
+// Placeholder stands where a secret was.
+const Placeholder = "[REDACTED]"
 
 // Secret holds a sensitive string such as an API key. Formatting, logging and
-// JSON encoding print a placeholder; only Reveal returns the value.
+// JSON encoding print the placeholder; only Reveal returns the value.
 type Secret string
 
 var _ slog.LogValuer = Secret("")
@@ -24,12 +26,12 @@ func (s Secret) Redact(text string) string {
 	if s == "" {
 		return text
 	}
-	return strings.ReplaceAll(text, string(s), redacted)
+	return strings.ReplaceAll(text, string(s), Placeholder)
 }
 
 func (s Secret) mask() string {
 	if s == "" {
 		return ""
 	}
-	return redacted
+	return Placeholder
 }

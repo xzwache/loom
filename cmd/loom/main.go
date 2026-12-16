@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 
 	"github.com/xzwache/loom/internal/app"
@@ -39,6 +40,8 @@ type env struct {
 	newAnthropic func(llm.AnthropicOptions) provider.APIClient
 	newOpenAI    func(llm.OpenAIOptions) provider.APIClient
 	openTerminal func(context.Context) (provider.Terminal, bool)
+	// keychain is nil where keys are saved in files.
+	keychain *provider.Keychain
 }
 
 func main() {
@@ -57,9 +60,17 @@ func main() {
 		newAnthropic: func(options llm.AnthropicOptions) provider.APIClient { return llm.NewAnthropic(options) },
 		newOpenAI:    func(options llm.OpenAIOptions) provider.APIClient { return llm.NewOpenAI(options) },
 		openTerminal: func(ctx context.Context) (provider.Terminal, bool) { return openTerminal(ctx, os.Stdin, os.Stderr) },
+		keychain:     systemKeychain(),
 	})
 	stop()
 	os.Exit(code)
+}
+
+func systemKeychain() *provider.Keychain {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	return &provider.Keychain{Program: provider.KeychainProgram}
 }
 
 func run(ctx context.Context, args []string, e env) int {

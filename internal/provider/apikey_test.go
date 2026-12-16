@@ -13,6 +13,7 @@ import (
 	"github.com/xzwache/loom/internal/llm/llmtest"
 	"github.com/xzwache/loom/internal/provider"
 	"github.com/xzwache/loom/internal/provider/providertest"
+	"github.com/xzwache/loom/internal/secret"
 )
 
 // client is an API as one key sees it.
@@ -39,7 +40,7 @@ func newAPIKey(t *testing.T, service provider.APIService, dir, environmentKey st
 		Service:        service,
 		EnvironmentKey: environmentKey,
 		Credentials:    provider.Credentials{Dir: dir},
-		Secrets:        &provider.Secrets{},
+		Redactor:       &secret.Redactor{},
 		NewClient: func(apiKey string) provider.APIClient {
 			usedKey = apiKey
 			return client{Replay: llmtest.NewReplay(), err: apiError}
@@ -80,7 +81,7 @@ func TestAnthropicSignInThenOut(t *testing.T) {
 	if _, err := next.NewModel(ctx); err != nil || *next.usedKey != "sk-saved" {
 		t.Errorf("model key = %q, %v; want the saved key", *next.usedKey, err)
 	}
-	if got := next.options.Secrets.Redact("key=sk-saved"); got != "key=[REDACTED]" {
+	if got := next.options.Redactor.Redact("key=sk-saved"); got != "key=[REDACTED]" {
 		t.Errorf("Redact = %q, want the saved key hidden", got)
 	}
 
@@ -115,7 +116,7 @@ func TestAnthropicEnvironmentKeyWins(t *testing.T) {
 	if _, err := p.NewModel(ctx); err != nil || *p.usedKey != "sk-environment" {
 		t.Errorf("model key = %q, %v; want the one from the environment", *p.usedKey, err)
 	}
-	if got := p.options.Secrets.Redact("sk-environment sk-saved"); got != "[REDACTED] [REDACTED]" {
+	if got := p.options.Redactor.Redact("sk-environment sk-saved"); got != "[REDACTED] [REDACTED]" {
 		t.Errorf("Redact = %q, want both keys hidden", got)
 	}
 }
@@ -187,7 +188,7 @@ func TestNewModelHidesASavedKeyItDoesNotUse(t *testing.T) {
 	if _, err := next.NewModel(context.Background()); err != nil || *next.usedKey != "sk-environment" {
 		t.Fatalf("NewModel used key %q, error %v; want the environment's", *next.usedKey, err)
 	}
-	if got := next.options.Secrets.Redact("sk-environment sk-saved"); got != "[REDACTED] [REDACTED]" {
+	if got := next.options.Redactor.Redact("sk-environment sk-saved"); got != "[REDACTED] [REDACTED]" {
 		t.Errorf("Redact = %q, want both keys hidden", got)
 	}
 }
