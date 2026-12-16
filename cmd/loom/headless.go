@@ -31,7 +31,7 @@ type headlessOptions struct {
 }
 
 func runHeadless(ctx context.Context, cfg config.Config, opts headlessOptions, log *slog.Logger, e env) int {
-	models, err := newModelAccess(cfg, e)
+	models, err := newModelAccess(cfg, log, e)
 	if err != nil {
 		fmt.Fprintf(e.stderr, "loom: %v\n", err)
 		return exitError

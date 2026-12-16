@@ -41,6 +41,12 @@ func defaultModels() []ListedModel {
 			Provider: "anthropic", ID: id, ContextWindow: 1_000_000, MaxOutputTokens: 128_000, Efforts: llm.AllEfforts(),
 		})
 	}
+	// Claude Code's own names; a plan may not have the 1M context window.
+	for _, id := range []string{"opus", "sonnet", "haiku"} {
+		models = append(models, ListedModel{
+			Provider: "claude-code", ID: id, ContextWindow: 200_000, MaxOutputTokens: 64_000, Efforts: llm.AllEfforts(),
+		})
+	}
 	return models
 }
 

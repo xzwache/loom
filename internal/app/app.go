@@ -180,6 +180,7 @@ func (c *Conversation) SetModel(ctx context.Context, ref llm.ModelRef) error {
 	if out.Block || out.Halt {
 		return fmt.Errorf("model switch blocked by a hook: %s", out.Reason)
 	}
+	c.closeWhenDone(client)
 	model := runnableModel{FoundModel: found, client: client}
 	if err := c.limits.apply(c.agent, model, c.effort); err != nil {
 		return err

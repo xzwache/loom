@@ -203,7 +203,8 @@ func TestLoginListAndLogout(t *testing.T) {
 	if code := run(ctx, []string{"login", "-list"}, te.env); code != exitOK {
 		t.Fatalf("login -list = %d; stderr: %s", code, te.stderr)
 	}
-	if got, want := te.stdout.String(), "anthropic\tsigned in\tANTHROPIC_API_KEY\tthe saved key is not used\n"; got != want {
+	if got, want := te.stdout.String(), "anthropic\tsigned in\tANTHROPIC_API_KEY\tthe saved key is not used\n"+
+		"claude-code\tnot signed in\t\toff; run `loom login claude-code`\n"; got != want {
 		t.Errorf("login -list = %q, want %q", got, want)
 	}
 

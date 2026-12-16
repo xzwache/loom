@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/xzwache/loom/internal/agent"
 	"github.com/xzwache/loom/internal/compact"
@@ -82,8 +83,23 @@ func (b *builder) prepareModel(ctx context.Context, ref llm.ModelRef, fromProjec
 			return runnableModel{}, err
 		}
 		b.clients[found.Ref.Provider] = client
+		b.app.closeWhenDone(client)
 	}
 	return runnableModel{FoundModel: found, client: client}, nil
+}
+
+// closeWhenDone closes a client that holds something open, such as claude
+// processes, when the conversation is closed.
+func (c *Conversation) closeWhenDone(client llm.Model) {
+	closer, ok := client.(io.Closer)
+	if !ok {
+		return
+	}
+	c.closers = append(c.closers, func() {
+		if err := closer.Close(); err != nil {
+			c.log.Warn("model client not closed", "error", err)
+		}
+	})
 }
 
 // findForProject finds a model a project chose. It must come from the provider
