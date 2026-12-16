@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/xzwache/loom/internal/hook"
 )
 
 func TestParseCommands(t *testing.T) {
@@ -65,6 +67,40 @@ func TestSafe(t *testing.T) {
 		{src: "rg --pre=./evil x"},
 		{src: "X=1 ls"},
 		{src: "curl example.com"},
+
+		{src: "cat < file", want: true},
+		{src: "cat < ~/.ssh/id_rsa"},
+		{src: "cat < ../secret"},
+		{src: "cat < $HOME/.ssh/id_rsa"},
+
+		{src: "cat {/etc/passwd,/dev/null}"},
+		{src: `cat {"/etc/passwd",/dev/null}`},
+		{src: `grep "func main() {" a,b`, want: true},
+		{src: "git show HEAD@{1}", want: true},
+
+		{src: "grep -f/etc/passwd x"},
+		{src: "grep -rf../secret x"},
+		{src: "grep -f/etc/a=b x"},
+		{src: "grep --file=/etc/passwd x"},
+		{src: "go test -run=TestSafe/ls ./...", want: true},
+		{src: "grep --include=*.go -rn TODO .", want: true},
+
+		{src: "cat .*/secret"},
+		{src: "cat .?/secret"},
+		{src: "cat .[!a]/secret"},
+		{src: "cat a/../.*/../secret"},
+		{src: "cat .github/*.yml", want: true},
+		{src: `grep ".*Handler" main.go`, want: true},
+
+		{src: "cd"},
+		{src: "cd -"},
+		{src: "xargs cat"},
+		{src: "timeout 5 xargs cat"},
+
+		{src: "go test --exec=./evil ./..."},
+		{src: "git diff --outp=main.go"},
+		{src: "git diff --no-index a b"},
+		{src: "rg --hostname-bin=./evil x"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.src, func(t *testing.T) {
@@ -76,6 +112,23 @@ func TestSafe(t *testing.T) {
 				t.Errorf("safe(%q) = %v, want %v", tt.src, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRedirectsOfAGroupAreChecked(t *testing.T) {
+	policy, err := New(Settings{}, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for src, want := range map[string]hook.Decision{
+		"{ cat; } < notes.txt":               hook.Allow,
+		"{ cat; } < /etc/passwd":             hook.Ask,
+		"[[ $(< /etc/passwd) == x ]]":        hook.Ask,
+		"(cat; cat) < ~/.ssh/id_rsa | wc -l": hook.Ask,
+	} {
+		if got := policy.Decide("bash", bash(src)); got.Decision != want {
+			t.Errorf("%q = %+v, want %s", src, got, want)
+		}
 	}
 }
 

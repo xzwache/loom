@@ -49,7 +49,7 @@ func New(s Settings, dir, home string) (*Policy, error) {
 	p := &Policy{mode: mode, rules: rules}
 	ws := newWorkspace(dir, home)
 	p.guards = map[string]ToolGuard{
-		tool.Bash:  bashGuard{policy: p, floor: floor},
+		tool.Bash:  bashGuard{policy: p, floor: floor, ws: ws},
 		tool.Read:  fileGuard{policy: p, floor: floor, ws: ws, tool: tool.Read, access: ReadOnly},
 		tool.Edit:  fileGuard{policy: p, floor: floor, ws: ws, tool: tool.Edit, access: Edits},
 		tool.Write: fileGuard{policy: p, floor: floor, ws: ws, tool: tool.Write, access: Edits},

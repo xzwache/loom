@@ -104,6 +104,21 @@ func TestLoginChangesTheModelOnlyAfterAYes(t *testing.T) {
 	}
 }
 
+func TestLoginAsksAgainAfterATypo(t *testing.T) {
+	te := newLoginEnv(t, map[string]string{}, "7", "1", "sk-a", "one", "99", "2", "y")
+	if code := run(context.Background(), []string{"login"}, te.env); code != exitOK {
+		t.Fatalf("login = %d; stderr: %s", code, te.stderr)
+	}
+	for _, typo := range []string{`"7"`, `"one"`, `"99"`} {
+		if output := te.terminal.Output.String(); !strings.Contains(output, typo+" is not in the menu") {
+			t.Errorf("output does not mention %s:\n%s", typo, output)
+		}
+	}
+	if got := readFile(t, userConfig(te.getenv("HOME"))); !strings.Contains(got, "claude-sonnet-5-5") {
+		t.Errorf("config lacks the chosen model: %s", got)
+	}
+}
+
 func TestLoginWarnsWhenAnotherModelWins(t *testing.T) {
 	te := newLoginEnv(t, map[string]string{"LOOM_MODEL": "env-model"}, "sk-a", "1", "y")
 	if code := run(context.Background(), []string{"login", "anthropic"}, te.env); code != exitOK {
@@ -135,7 +150,7 @@ func TestLoginErrors(t *testing.T) {
 	}{
 		{name: "no terminal", args: []string{"login"}, noTerminal: true, wantCode: exitError, wantStderr: "needs a terminal; providers: anthropic"},
 		{name: "unknown provider", args: []string{"login", "nope"}, wantCode: exitError, wantStderr: `unknown provider "nope"; loom has: anthropic`},
-		{name: "bad choice", args: []string{"login"}, answers: []string{"7"}, wantCode: exitError, wantStderr: `choose 1, got "7"`},
+		{name: "no choice", args: []string{"login"}, answers: []string{""}, wantCode: exitError, wantStderr: "no provider chosen"},
 		{name: "empty key", args: []string{"login", "anthropic"}, answers: []string{""}, wantCode: exitError, wantStderr: "no key given"},
 		{name: "two providers", args: []string{"login", "a", "b"}, wantCode: exitUsage, wantStderr: "usage: loom login"},
 		{name: "list takes no provider", args: []string{"login", "-list", "anthropic"}, wantCode: exitUsage, wantStderr: "usage: loom login"},

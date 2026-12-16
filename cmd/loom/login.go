@@ -139,15 +139,14 @@ func (l login) askProvider(ctx context.Context, terminal provider.Terminal) (pro
 		terminal.Say(fmt.Sprintf("  %d  %-20s  %s", i+1, p.Title(), menuStatus(ctx, p)))
 	}
 	terminal.Say("")
-	answer, err := terminal.Ask(fmt.Sprintf("  Choose %s: ", numbers(len(l.providers))))
+	number, err := askNumber(terminal, fmt.Sprintf("  Choose %s: ", numbers(len(l.providers))), len(l.providers))
 	if err != nil {
 		return nil, err
 	}
-	i, err := choice(answer, len(l.providers))
-	if err != nil {
-		return nil, err
+	if number == 0 {
+		return nil, errors.New("no provider chosen")
 	}
-	return l.providers[i], nil
+	return l.providers[number-1], nil
 }
 
 func menuStatus(ctx context.Context, p provider.Provider) string {
@@ -199,18 +198,12 @@ func (l login) askDefaultModel(ctx context.Context, p provider.Provider, termina
 		terminal.Say(fmt.Sprintf("  %d  %s", i+1, model.ID))
 	}
 	terminal.Say("")
-	answer, err := terminal.Ask(fmt.Sprintf("  Choose %s, or Enter to keep %s: ", numbers(len(models)), describeModel(current)))
-	if err != nil {
+	question := fmt.Sprintf("  Choose %s, or Enter to keep %s: ", numbers(len(models)), describeModel(current))
+	number, err := askNumber(terminal, question, len(models))
+	if err != nil || number == 0 {
 		return err
 	}
-	if strings.TrimSpace(answer) == "" {
-		return nil
-	}
-	i, err := choice(answer, len(models))
-	if err != nil {
-		return err
-	}
-	model := models[i]
+	model := models[number-1]
 	if model != current {
 		terminal.Say(fmt.Sprintf("\n  %s\n    model: %s -> %s", path, describeModel(current), describeModel(model)))
 		answer, err := terminal.Ask("  Change it? [y/N] ")
@@ -278,14 +271,23 @@ func numbers(count int) string {
 	return fmt.Sprintf("1-%d", count)
 }
 
-// choice turns the answer to a numbered menu into an index.
-func choice(answer string, count int) (int, error) {
-	answer = strings.TrimSpace(answer)
-	number, err := strconv.Atoi(answer)
-	if err != nil || number < 1 || number > count {
-		return 0, fmt.Errorf("choose %s, got %q", numbers(count), answer)
+// askNumber asks until the answer is a number of the menu. Enter gives 0.
+func askNumber(terminal provider.Terminal, question string, count int) (int, error) {
+	for {
+		answer, err := terminal.Ask(question)
+		if err != nil {
+			return 0, err
+		}
+		answer = strings.TrimSpace(answer)
+		if answer == "" {
+			return 0, nil
+		}
+		number, err := strconv.Atoi(answer)
+		if err == nil && number >= 1 && number <= count {
+			return number, nil
+		}
+		terminal.Say(fmt.Sprintf("  %q is not in the menu.", answer))
 	}
-	return number - 1, nil
 }
 
 func isYes(answer string) bool {

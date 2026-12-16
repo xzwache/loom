@@ -13,6 +13,7 @@ import (
 type bashGuard struct {
 	policy *Policy
 	floor  *floor
+	ws     workspace
 }
 
 func (g bashGuard) Decide(input json.RawMessage) Verdict {
@@ -27,7 +28,7 @@ func (g bashGuard) Decide(input json.RawMessage) Verdict {
 		// A line that does not parse is judged as a whole: only bare Bash rules fit.
 		return g.policy.evaluate(tool.Bash, Other, anyCall{})
 	}
-	if reason := g.floor.check(in.Command, cmds); reason != "" {
+	if reason := g.neverAllowed(in.Command, cmds); reason != "" {
 		return denied("never allowed: " + reason)
 	}
 
@@ -43,6 +44,17 @@ func (g bashGuard) Decide(input json.RawMessage) Verdict {
 		}
 	}
 	return verdict
+}
+
+// neverAllowed returns why a command line must not run in any mode, or "".
+func (g bashGuard) neverAllowed(src string, cmds []command) string {
+	if reason := g.floor.check(src, cmds); reason != "" {
+		return reason
+	}
+	if g.namesPrivateDir(cmds) {
+		return privateReason
+	}
+	return ""
 }
 
 // access is ReadOnly for commands known to be safe, Other for the rest.

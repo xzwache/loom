@@ -26,7 +26,7 @@ func (g fileGuard) Decide(input json.RawMessage) Verdict {
 	}
 	file := g.ws.file(in.Path)
 	if g.floor.isPrivate(file) {
-		return denied("never allowed: loom keeps its credentials there")
+		return denied("never allowed: " + privateReason)
 	}
 	return g.policy.evaluate(g.tool, g.access, file)
 }

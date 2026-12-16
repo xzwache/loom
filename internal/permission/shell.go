@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -15,6 +16,7 @@ type command struct {
 	assigns []string
 	words   []string
 	writes  []string
+	reads   []string // files given with <
 	// dynamic means some word depends on an expansion, so its value is unknown.
 	dynamic bool
 }
@@ -39,6 +41,16 @@ func parseCommands(src string) ([]command, error) {
 			return true
 		}
 		c := command{writes: writeTargets(st.Redirs)}
+		for _, r := range st.Redirs {
+			if r.Op != syntax.RdrIn {
+				continue
+			}
+			file, ok := literal(r.Word)
+			if !ok {
+				file, c.dynamic = source(r.Word), true
+			}
+			c.reads = append(c.reads, file)
+		}
 		switch x := st.Cmd.(type) {
 		case *syntax.CallExpr:
 			for _, a := range x.Assigns {
@@ -51,11 +63,15 @@ func parseCommands(src string) ([]command, error) {
 				}
 				c.words = append(c.words, v)
 			}
-			c.words = stripWrappers(c.words)
+			stripped := stripWrappers(c.words)
+			if slices.Contains(c.words[:len(c.words)-len(stripped)], "xargs") {
+				c.dynamic = true // xargs adds arguments that are not in src
+			}
+			c.words = stripped
 		case *syntax.DeclClause, *syntax.LetClause:
 			c.words, c.dynamic = []string{source(x)}, true
 		default:
-			if len(c.writes) == 0 {
+			if len(c.writes)+len(c.reads) == 0 {
 				return true
 			}
 		}
@@ -86,16 +102,19 @@ func writeTargets(redirs []*syntax.Redirect) []string {
 	return targets
 }
 
+var braceExpansion = regexp.MustCompile(`\{.*(,|\.\.).*\}`)
+
 // literal returns the value of a word without expansions.
 func literal(w *syntax.Word) (string, bool) {
 	if w == nil {
 		return "", false
 	}
-	var b strings.Builder
+	var b, unquoted strings.Builder
 	for _, p := range w.Parts {
 		switch x := p.(type) {
 		case *syntax.Lit:
 			b.WriteString(unescape(x.Value))
+			unquoted.WriteString(x.Value)
 		case *syntax.SglQuoted:
 			if x.Dollar {
 				return "", false
@@ -113,7 +132,7 @@ func literal(w *syntax.Word) (string, bool) {
 			return "", false
 		}
 	}
-	return b.String(), true
+	return b.String(), !braceExpansion.MatchString(unquoted.String())
 }
 
 func unescape(s string) string {
@@ -187,26 +206,42 @@ var safeCommands = map[string]func(args []string) bool{
 	"ls": anyArgs, "cat": anyArgs, "head": anyArgs, "tail": anyArgs, "wc": anyArgs,
 	"pwd": anyArgs, "echo": anyArgs, "grep": anyArgs, "which": anyArgs, "file": anyArgs,
 	"stat": anyArgs, "du": anyArgs, "diff": anyArgs, "basename": anyArgs, "dirname": anyArgs,
-	"true": anyArgs, "false": anyArgs, "cd": anyArgs,
-	"rg":   without("--pre"),
+	"true": anyArgs, "false": anyArgs,
+	"cd":   oneFolder,
+	"rg":   without("--pre", "--hostname-bin"),
 	"find": without("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"),
-	"git":  subcommand([]string{"status", "diff", "log", "show", "blame", "ls-files", "rev-parse"}, "--output", "--ext-diff", "-O"),
+	"git":  subcommand([]string{"status", "diff", "log", "show", "blame", "ls-files", "rev-parse"}, "--output", "--ext-diff", "--no-index", "-O"),
 	"go":   subcommand([]string{"test", "vet", "list", "version", "doc"}, "-exec", "-toolexec", "-vettool", "-o"),
 }
 
 func anyArgs([]string) bool { return true }
 
+// oneFolder refuses a bare cd and cd -, which leave the workspace.
+func oneFolder(args []string) bool {
+	return len(args) == 1 && !strings.HasPrefix(args[0], "-")
+}
+
 func without(flags ...string) func([]string) bool {
 	return func(args []string) bool {
 		for _, a := range args {
 			for _, f := range flags {
-				if a == f || strings.HasPrefix(a, f+"=") {
+				if isFlag(a, f) {
 					return false
 				}
 			}
 		}
 		return true
 	}
+}
+
+// isFlag also knows the other spellings: go takes --exec for -exec, and git
+// takes --outp for --output.
+func isFlag(arg, flag string) bool {
+	name, _, _ := strings.Cut(arg, "=")
+	if name == flag || name == "-"+flag {
+		return true
+	}
+	return len(name) > len("--") && strings.HasPrefix(name, "--") && strings.HasPrefix(flag, name)
 }
 
 func subcommand(allowed []string, flags ...string) func([]string) bool {
@@ -217,8 +252,9 @@ func subcommand(allowed []string, flags ...string) func([]string) bool {
 
 // safe reports whether c may run without a rule: a known safe command with
 // literal arguments, no file writes, and no paths outside the workspace.
+// Without words it is the redirect of a group, as in { cat; } < file.
 func (c command) safe() bool {
-	if c.dynamic || len(c.assigns) > 0 || len(c.words) == 0 {
+	if c.dynamic || len(c.assigns) > 0 || slices.ContainsFunc(c.reads, leavesWorkspace) {
 		return false
 	}
 	for _, t := range c.writes {
@@ -226,25 +262,48 @@ func (c command) safe() bool {
 			return false
 		}
 	}
+	if len(c.words) == 0 {
+		return true
+	}
 	check, ok := safeCommands[c.words[0]]
 	if !ok {
 		return false
 	}
-	for _, a := range c.words[1:] {
-		if leavesWorkspace(a) {
-			return false
-		}
-	}
-	return check(c.words[1:])
+	args := c.words[1:]
+	return !slices.ContainsFunc(args, argLeavesWorkspace) && check(args)
 }
 
-func leavesWorkspace(arg string) bool {
-	if _, v, ok := strings.Cut(arg, "="); ok && strings.HasPrefix(arg, "-") {
-		arg = v
+// argLeavesWorkspace also looks at the path in an option: --file=path, -fpath.
+func argLeavesWorkspace(arg string) bool {
+	if !strings.HasPrefix(arg, "-") {
+		return leavesWorkspace(arg)
 	}
-	if arg == "/dev/null" {
+	name, value, _ := strings.Cut(arg, "=")
+	if leavesWorkspace(value) {
+		return true
+	}
+	i := strings.IndexAny(name, "/.")
+	return i >= 0 && leavesWorkspace(arg[i:])
+}
+
+func leavesWorkspace(name string) bool {
+	if name == "/dev/null" {
 		return false
 	}
-	clean := path.Clean(arg)
-	return strings.HasPrefix(arg, "/") || strings.HasPrefix(arg, "~") || clean == ".." || strings.HasPrefix(clean, "../")
+	if strings.HasPrefix(name, "/") || strings.HasPrefix(name, "~") {
+		return true
+	}
+	elements := strings.Split(name, "/")
+	for i, element := range elements {
+		if strings.ContainsAny(element, wildcards) && maybeParent.MatchString(element) {
+			elements[i] = ".."
+		}
+	}
+	clean := path.Clean(strings.Join(elements, "/"))
+	return clean == ".." || strings.HasPrefix(clean, "../")
 }
+
+const wildcards = "*?["
+
+// maybeParent matches elements whose wildcards can stand for "..", such as .*
+var maybeParent = regexp.MustCompile(`^\.([.*?]|\[.*\])*$`)
