@@ -34,7 +34,7 @@ Most agent repos stop at "it runs". loom aims for a harness you can **reason abo
 - 🧪 **Testable without tokens.** A fake model replaying given replies drives the loop in unit tests.
 
 The core follows the learn-claude-code sessions
-s01–s10. The features planned on top are in [`references/loom-features.md`](references/loom-features.md).
+s01–s10.
 
 ---
 
@@ -86,18 +86,18 @@ Interactive mode (a TUI) is planned; today loom runs **headless**: one task in, 
 | 🛠️ | **Built-in tools** | `bash`, `read`, `write`, `edit`, `glob`, with output truncation and path safety |
 | ⏱️ | **Hard budgets** | Max turns, run tokens and wall-clock time; stops as `max_turns`, `max_run_tokens`, `timeout`, … |
 | 📜 | **Run trace** | Every event as JSONL per run (`-trace`) |
-| 🪝 | **Hooks** | Claude Code-compatible command hooks: JSON on stdin/stdout, exit 2 blocks. [docs](docs/hooks.md) |
+| 🪝 | **Hooks** | Claude Code-compatible command hooks: JSON on stdin/stdout, exit 2 blocks. |
 | 🛡️ | **Permissions** | Allow / ask / deny rules by tool and pattern, four modes, shell parsing, an extend-only floor of blocked commands and protected paths |
-| 🔐 | **Secret hygiene** | API keys and secret-like variables hidden from bash, hooks and MCP servers. [docs](docs/processes.md) |
+| 🔐 | **Secret hygiene** | API keys and secret-like variables hidden from bash, hooks and MCP servers. |
 | 💾 | **Sessions** | Saved per run; `-continue` and `-resume <id>` pick them up |
 | 📝 | **Prompt sections** | Stable prefix + environment + `AGENTS.md` / `CLAUDE.md` / `LOOM.md` from user dir and repo |
 | ☑️ | **Todo list** | `todo` tool with a reminder after N turns without an update |
 | 👥 | **Subagents** | `agent` tool, built-in `general-purpose` and `explore` types, custom types in markdown; run in parallel with a shared token budget |
 | 📚 | **Skills** | `SKILL.md` folders, catalog up front, instructions loaded on demand |
-| 🗜️ | **Compaction** | Offload old tool output to disk first, summarize only when that is not enough. [docs](docs/compaction.md) |
-| 🔌 | **MCP client** | stdio and HTTP servers from `.mcp.json`; project servers need explicit trust. [docs](docs/mcp.md) |
-| 🧠 | **Memory** | Facts across sessions, saved by the model or extracted at session end, consolidated over time. [docs](docs/memory.md) |
-| 🏷️ | **Text origins** | Every text block says who wrote it: user, model or loom. [docs](docs/messages.md) |
+| 🗜️ | **Compaction** | Offload old tool output to disk first, summarize only when that is not enough. |
+| 🔌 | **MCP client** | stdio and HTTP servers from `.mcp.json`; project servers need explicit trust. |
+| 🧠 | **Memory** | Facts across sessions, saved by the model or extracted at session end, consolidated over time. |
+| 🏷️ | **Text origins** | Every text block says who wrote it: user, model or loom. |
 | 🤖 | **Headless mode** | `-p` with optional JSON output and meaningful exit codes |
 | 🧪 | **Fake model** | `llmtest.Replay` runs the loop in tests with no API calls |
 
@@ -221,7 +221,7 @@ Run `loom -print-config` to see what loom actually uses.
 
 ### Feature candidates
 
-Collected in [`references/loom-features.md`](references/loom-features.md). Nothing beyond the core is decided.
+Nothing beyond the core is decided.
 ★ = best value for the effort.
 
 **Legend:** ✅ done · 🟡 partly there · ⬜ not started
@@ -338,22 +338,5 @@ make check              # vet + golangci-lint + go test -race (run before every 
 make test-integration   # calls the real API; needs ANTHROPIC_API_KEY and costs money
 ```
 
-Code, tests and git work follow [`docs/STANDARDS.md`](docs/STANDARDS.md):
-small PRs, one concept per package, policy as data, no AI attribution in commits.
+Code, tests and git work keep to small PRs, one concept per package, policy as data, no AI attribution in commits.
 
----
-
-## 📖 Docs
-
-| Doc | About |
-|---|---|
-| [`docs/PLAN.md`](docs/PLAN.md) | Core plan, event catalog, upcoming design work |
-| [`docs/STANDARDS.md`](docs/STANDARDS.md) | Engineering standards |
-| [`docs/hooks.md`](docs/hooks.md) | Hook pipeline, outcomes, what each event accepts |
-| [`docs/research/permissions.md`](docs/research/permissions.md) | How the permission model was designed |
-| [`docs/compaction.md`](docs/compaction.md) | Offload-then-summarize compaction |
-| [`docs/mcp.md`](docs/mcp.md) | MCP client setup and trust |
-| [`docs/memory.md`](docs/memory.md) | Memory storage, selection and extraction |
-| [`docs/messages.md`](docs/messages.md) | Text origins and loom notes |
-| [`docs/processes.md`](docs/processes.md) | Child processes and environment filtering |
-| [`references/loom-features.md`](references/loom-features.md) | All feature candidates |

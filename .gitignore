@@ -19,3 +19,7 @@ coverage.*
 .vscode/
 *.swp
 .DS_Store
+
+# Notes kept only on this machine
+/docs/
+/references/
