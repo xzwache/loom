@@ -1,4 +1,4 @@
-package config
+package secret
 
 import (
 	"bytes"
@@ -48,5 +48,16 @@ func TestSecretRedact(t *testing.T) {
 	}
 	if got := Secret("").Redact("text"); got != "text" {
 		t.Errorf("empty secret Redact = %q, want the text unchanged", got)
+	}
+}
+
+func TestRedactorHidesEveryValueAdded(t *testing.T) {
+	var redactor Redactor
+	redactor.Add("sk-one")
+	redactor.Add("")
+	redactor.Add("sk-two")
+	redactor.Add("sk-one")
+	if got := redactor.Redact("sk-one and sk-two, not sk-three"); got != "[REDACTED] and [REDACTED], not sk-three" {
+		t.Errorf("Redact = %q", got)
 	}
 }

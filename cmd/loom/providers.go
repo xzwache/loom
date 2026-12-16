@@ -10,6 +10,7 @@ import (
 	"github.com/xzwache/loom/internal/config"
 	"github.com/xzwache/loom/internal/llm"
 	"github.com/xzwache/loom/internal/provider"
+	"github.com/xzwache/loom/internal/secret"
 )
 
 // modelAccess is what a conversation needs to reach its models.
@@ -19,22 +20,23 @@ type modelAccess struct {
 }
 
 func newModelAccess(cfg config.Config, log *slog.Logger, e env) (modelAccess, error) {
-	secrets := &provider.Secrets{}
-	catalog, err := provider.NewCatalog(newProviders(cfg, secrets, log, e), cfg.ModelsByProvider())
+	redactor := &secret.Redactor{}
+	catalog, err := provider.NewCatalog(newProviders(cfg, redactor, log, e), cfg.ModelsByProvider())
 	if err != nil {
 		return modelAccess{}, err
 	}
-	return modelAccess{catalog: catalog, redact: secrets.Redact}, nil
+	return modelAccess{catalog: catalog, redact: redactor.Redact}, nil
 }
 
-func newProviders(cfg config.Config, secrets *provider.Secrets, log *slog.Logger, e env) provider.List {
+func newProviders(cfg config.Config, redactor *secret.Redactor, log *slog.Logger, e env) provider.List {
 	credentials := provider.Credentials{Dir: provider.CredentialsDir(app.UserDirs(e.getenv).State)}
 	return provider.List{
 		provider.NewAPIKey(provider.APIKeyOptions{
 			Service:        provider.AnthropicAPI,
 			EnvironmentKey: e.getenv(provider.AnthropicAPI.KeyVariable),
 			Credentials:    credentials,
-			Secrets:        secrets,
+			Keychain:       e.keychain,
+			Redactor:       redactor,
 			NewClient: func(apiKey string) provider.APIClient {
 				return e.newAnthropic(llm.AnthropicOptions{
 					APIKey:     apiKey,
@@ -47,7 +49,8 @@ func newProviders(cfg config.Config, secrets *provider.Secrets, log *slog.Logger
 			Service:        provider.OpenAIAPI,
 			EnvironmentKey: e.getenv(provider.OpenAIAPI.KeyVariable),
 			Credentials:    credentials,
-			Secrets:        secrets,
+			Keychain:       e.keychain,
+			Redactor:       redactor,
 			NewClient: func(apiKey string) provider.APIClient {
 				return e.newOpenAI(llm.OpenAIOptions{
 					APIKey:     apiKey,
