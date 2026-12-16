@@ -21,8 +21,9 @@ type FloorRules struct {
 	ProtectedPaths []string `json:"protected_paths,omitempty"`
 	// DevicePrefixes may not be written with dd or a redirect.
 	DevicePrefixes []string `json:"device_prefixes,omitempty"`
-	// PrivateDirs are out of reach for read, edit and write. loom sets them
-	// itself. Shell commands can get around them.
+	// PrivateDirs are out of reach for read, edit and write, and for shell
+	// commands that name them. loom sets them itself. A program that opens the
+	// files by itself, such as a test run by go test, still gets through.
 	PrivateDirs []string `json:"-"`
 }
 
@@ -71,21 +72,6 @@ func newFloor(extra FloorRules) (*floor, error) {
 		f.private = append(f.private, filepath.ToSlash(dir), filepath.ToSlash(realPath(dir)))
 	}
 	return f, nil
-}
-
-// isPrivate ignores case on every system: on macOS another spelling of the
-// path opens the same file.
-func (f *floor) isPrivate(file fileTarget) bool {
-	for _, form := range file.forms {
-		abs := strings.ToLower(form.abs)
-		for _, dir := range f.private {
-			dir = strings.ToLower(dir)
-			if abs == dir || strings.HasPrefix(abs, dir+"/") {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // check returns why src must never run, or "" when it may.

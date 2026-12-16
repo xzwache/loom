@@ -53,3 +53,83 @@ func TestFloorKeepsFileToolsOutOfPrivateDirs(t *testing.T) {
 		}
 	}
 }
+
+func TestNoShellCommandMayNameAPrivateDir(t *testing.T) {
+	home := t.TempDir()
+	project := filepath.Join(home, "project")
+	private := filepath.Join(home, ".local", "state", "loom", "credentials")
+	for _, dir := range []string{private, filepath.Join(project, "src")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(private, filepath.Join(project, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		dir     string
+		command string
+		want    hook.Decision
+	}{
+		{project, "cat " + private + "/anthropic.json", hook.Deny},
+		{project, "cat ~/.local/state/loom/credentials/anthropic.json", hook.Deny},
+		{project, "ls ~/.local/state/loom/credentials", hook.Deny},
+		{project, `cat "$HOME/.local/state/loom/credentials/anthropic.json"`, hook.Deny},
+		{project, `cat "${HOME}"/.local/state/loom/credentials/anthropic.json`, hook.Deny},
+		{project, "cat ~/.LOCAL/state/Loom/Credentials/anthropic.json", hook.Deny},
+		{project, "cat ~//.local/./state/x/../loom/credentials/anthropic.json", hook.Deny},
+		{project, "cat ../.local/state/loom/credentials/anthropic.json", hook.Deny},
+		{project, "cat link/anthropic.json", hook.Deny},
+		{project, "cat ~/.local/state/loom/cred*/*", hook.Deny},
+		{project, "cat ~/.local/*/[!x]oom/*/anthropic.json", hook.Deny},
+		{project, "cat {~/.local/state/loom/credentials/anthropic.json,/dev/null}", hook.Deny},
+		{project, "grep -f$HOME/.local/state/loom/credentials/anthropic.json x", hook.Deny},
+		{project, "cat < ~/.local/state/loom/credentials/anthropic.json", hook.Deny},
+		{project, "echo x > ~/.local/state/loom/credentials/anthropic.json", hook.Deny},
+		{project, "KEY=~/.local/state/loom/credentials/anthropic.json", hook.Deny},
+		{project, `python3 -c "print(open('` + private + `/anthropic.json').read())"`, hook.Deny},
+		{project, "sudo cat ~/.local/state/loom/credentials/anthropic.json", hook.Deny},
+		{project, "cd ~/.local/state/loom/credentials && cat anthropic.json", hook.Deny},
+		{project, "cd ~/.local/state && cd loom && cat credentials/anthropic.json", hook.Deny},
+		{project, "cd && cat .local/state/loom/credentials/anthropic.json", hook.Deny},
+		{project, "echo $(cat ~/.local/state/loom/credentials/anthropic.json)", hook.Deny},
+
+		{home, "grep -r sk- .", hook.Deny},
+		{home, "grep -r sk-", hook.Deny},
+		{home, "grep --recursive sk- .local", hook.Deny},
+		{home, "grep -r --include '*.json' sk-", hook.Deny},
+		{home, "rg sk-", hook.Deny},
+		{home, "diff -r . project", hook.Deny},
+		{project, "grep -r sk- ~", hook.Deny},
+		{project, "cd ~ && rg sk-", hook.Deny},
+
+		{home, "grep -r TODO project", hook.Allow},
+		{home, "grep TODO .bashrc", hook.Allow},
+		{home, "ls -ltr ~", hook.Allow},
+		{project, "grep -r credentials .", hook.Allow},
+		{project, "cat credentials/anthropic.json", hook.Allow},
+		{project, "cat ~/.local/state/loom/credentials-notes.txt", hook.Allow},
+		{project, "cat ~/.local/state/loom/sessions/a.json", hook.Allow},
+		{project, "cp -r src ~/", hook.Allow},
+	}
+	for _, tt := range tests {
+		policy, err := New(Settings{
+			Mode:  ModeBypass,
+			Allow: []string{"Bash"},
+			Floor: FloorRules{PrivateDirs: []string{private}},
+		}, tt.dir, home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := policy.Decide("bash", bash(tt.command))
+		if got.Decision != tt.want {
+			t.Errorf("in %s: %s = %+v, want %s", filepath.Base(tt.dir), tt.command, got, tt.want)
+		}
+		if tt.want == hook.Deny {
+			if rules := policy.SessionRules("bash", bash(tt.command)); rules != nil {
+				t.Errorf("SessionRules(%s) = %q, want none", tt.command, rules)
+			}
+		}
+	}
+}

@@ -64,7 +64,7 @@ func (g bashGuard) sessionRules(input json.RawMessage) []Rule {
 		return nil
 	}
 	cmds, err := parseCommands(in.Command)
-	if err != nil || g.floor.check(in.Command, cmds) != "" {
+	if err != nil || g.neverAllowed(in.Command, cmds) != "" {
 		return nil
 	}
 	var found []Rule

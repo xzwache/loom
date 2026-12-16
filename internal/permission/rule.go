@@ -11,7 +11,8 @@ import (
 	"github.com/xzwache/loom/internal/tool"
 )
 
-// Rule is one entry of an allow, ask or deny list: "Tool" or "Tool(specifier)".
+// Rule is one entry of an allow, ask or deny list: "Tool" or
+// "Tool(specifier)", such as Bash(go test *).
 type Rule struct {
 	raw     string
 	tool    string
