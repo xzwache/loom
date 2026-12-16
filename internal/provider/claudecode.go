@@ -83,8 +83,8 @@ func (c *ClaudeCode) SignOut(context.Context) error {
 	return err
 }
 
-// ModelIDs are Claude Code's own names, which always mean its latest models.
-func (c *ClaudeCode) ModelIDs(context.Context) ([]string, error) {
+// GetModelIDs gives Claude Code's own names, which always mean its latest models.
+func (c *ClaudeCode) GetModelIDs(context.Context) ([]string, error) {
 	return []string{"opus", "sonnet", "haiku"}, nil
 }
 

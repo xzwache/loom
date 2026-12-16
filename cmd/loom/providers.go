@@ -30,12 +30,26 @@ func newModelAccess(cfg config.Config, log *slog.Logger, e env) (modelAccess, er
 func newProviders(cfg config.Config, secrets *provider.Secrets, log *slog.Logger, e env) provider.List {
 	credentials := provider.Credentials{Dir: provider.CredentialsDir(app.UserDirs(e.getenv).State)}
 	return provider.List{
-		provider.NewAnthropic(provider.AnthropicOptions{
-			EnvironmentKey: e.getenv(provider.AnthropicKeyVariable),
+		provider.NewAPIKey(provider.APIKeyOptions{
+			Service:        provider.AnthropicAPI,
+			EnvironmentKey: e.getenv(provider.AnthropicAPI.KeyVariable),
 			Credentials:    credentials,
 			Secrets:        secrets,
-			NewClient: func(apiKey string) provider.AnthropicClient {
+			NewClient: func(apiKey string) provider.APIClient {
 				return e.newAnthropic(llm.AnthropicOptions{
+					APIKey:     apiKey,
+					Timeout:    cfg.RequestTimeout.Std(),
+					MaxRetries: cfg.MaxRetries,
+				})
+			},
+		}),
+		provider.NewAPIKey(provider.APIKeyOptions{
+			Service:        provider.OpenAIAPI,
+			EnvironmentKey: e.getenv(provider.OpenAIAPI.KeyVariable),
+			Credentials:    credentials,
+			Secrets:        secrets,
+			NewClient: func(apiKey string) provider.APIClient {
+				return e.newOpenAI(llm.OpenAIOptions{
 					APIKey:     apiKey,
 					Timeout:    cfg.RequestTimeout.Std(),
 					MaxRetries: cfg.MaxRetries,

@@ -162,7 +162,7 @@ func menuStatus(ctx context.Context, p provider.Provider) string {
 
 // usableModels are the models in the config that this sign-in may use.
 func (l login) usableModels(ctx context.Context, p provider.Provider) ([]llm.ModelRef, error) {
-	ids, err := p.ModelIDs(ctx)
+	ids, err := p.GetModelIDs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", p.Title(), err)
 	}

@@ -204,6 +204,7 @@ func TestLoginListAndLogout(t *testing.T) {
 		t.Fatalf("login -list = %d; stderr: %s", code, te.stderr)
 	}
 	if got, want := te.stdout.String(), "anthropic\tsigned in\tANTHROPIC_API_KEY\tthe saved key is not used\n"+
+		"openai\tnot signed in\t\tOPENAI_API_KEY is not set and no key is saved; run `loom login openai`\n"+
 		"claude-code\tnot signed in\t\toff; run `loom login claude-code`\n"; got != want {
 		t.Errorf("login -list = %q, want %q", got, want)
 	}

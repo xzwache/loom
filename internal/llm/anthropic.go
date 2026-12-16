@@ -67,8 +67,8 @@ func (a *Anthropic) Stream(ctx context.Context, req Request) iter.Seq2[StreamEve
 	}
 }
 
-// ModelIDs are the models the key may use.
-func (a *Anthropic) ModelIDs(ctx context.Context) ([]string, error) {
+// GetModelIDs asks the API which models the key may use.
+func (a *Anthropic) GetModelIDs(ctx context.Context) ([]string, error) {
 	var ids []string
 	models := a.client.Models.ListAutoPaging(ctx, anthropic.ModelListParams{})
 	for models.Next() {
@@ -221,6 +221,10 @@ func toMessageParam(m Message) (anthropic.MessageParam, error) {
 		case ToolResult:
 			blocks = append(blocks, anthropic.NewToolResultBlock(b.ToolUseID, b.Content, b.IsError))
 		case Thinking:
+			// Anthropic cannot check the signature of OpenAI's reasoning.
+			if _, isOpenAI := readOpenAIReasoning(b.Signature); isOpenAI {
+				continue
+			}
 			blocks = append(blocks, anthropic.NewThinkingBlock(b.Signature, b.Thinking))
 		case RedactedThinking:
 			blocks = append(blocks, anthropic.NewRedactedThinkingBlock(b.Data))
