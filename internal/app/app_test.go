@@ -48,6 +48,32 @@ func TestBuildAndRun(t *testing.T) {
 	}
 }
 
+// closingModel holds something open, as claude processes are.
+type closingModel struct {
+	*llmtest.Replay
+	closed int
+}
+
+func (m *closingModel) Close() error {
+	m.closed++
+	return nil
+}
+
+func TestCloseClosesTheModelClient(t *testing.T) {
+	cfg := config.Default()
+	cfg.Model = llm.ModelRef{ID: "test-model"}
+	model := &closingModel{Replay: llmtest.NewReplay()}
+	opts := Options{Workdir: t.TempDir(), Dirs: Dirs{User: t.TempDir(), State: t.TempDir()}, Catalog: testCatalog(model)}
+	a, err := Build(context.Background(), cfg, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Close()
+	if model.closed != 1 {
+		t.Errorf("model closed %d times, want once", model.closed)
+	}
+}
+
 func TestBuildFailsOnMissingWorkdir(t *testing.T) {
 	opts := Options{Workdir: "/does/not/exist", Catalog: testCatalog(llmtest.NewReplay())}
 	if _, err := Build(context.Background(), config.Default(), opts); err == nil {

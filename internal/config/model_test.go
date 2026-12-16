@@ -69,12 +69,8 @@ func TestModelsAddUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	defaults := Default().Models
-	want := []ListedModel{
-		{Provider: "anthropic", ID: "claude-opus-5-5", ContextWindow: 500, MaxOutputTokens: 50},
-		defaults[1],
-		defaults[2],
-		{Provider: "anthropic", ID: "new", ContextWindow: 1000, MaxOutputTokens: 100, Efforts: []llm.Effort{"low", "high"}},
-	}
+	want := append([]ListedModel{{Provider: "anthropic", ID: "claude-opus-5-5", ContextWindow: 500, MaxOutputTokens: 50}}, defaults[1:]...)
+	want = append(want, ListedModel{Provider: "anthropic", ID: "new", ContextWindow: 1000, MaxOutputTokens: 100, Efforts: []llm.Effort{"low", "high"}})
 	if diff := cmp.Diff(want, got.Models); diff != "" {
 		t.Errorf("models mismatch (-want +got):\n%s", diff)
 	}

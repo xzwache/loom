@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,7 +32,7 @@ func newLogin(e env) (login, error) {
 	if err != nil {
 		return login{}, err
 	}
-	l.providers = newProviders(cfg, &provider.Secrets{}, e)
+	l.providers = newProviders(cfg, &provider.Secrets{}, slog.New(slog.DiscardHandler), e)
 	l.models = cfg.ModelsByProvider()
 	return l, nil
 }

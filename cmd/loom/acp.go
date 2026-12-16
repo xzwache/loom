@@ -20,7 +20,7 @@ func runACP(ctx context.Context, loadConfig func(string) (config.Config, error),
 			if err != nil {
 				return nil, err
 			}
-			models, err := newModelAccess(cfg, e)
+			models, err := newModelAccess(cfg, log, e)
 			if err != nil {
 				return nil, err
 			}
