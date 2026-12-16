@@ -10,9 +10,11 @@ all: check build
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/loom ./cmd/loom
+	cd tui && go build -o ../bin/loom-tui ./cmd/loom-tui
 
 test:
 	go test -race ./...
+	cd tui && go test -race ./...
 
 # Calls the real Anthropic API. Needs ANTHROPIC_API_KEY; costs money.
 test-integration:
@@ -20,15 +22,19 @@ test-integration:
 
 lint:
 	$(GOLANGCI_LINT) run ./...
+	cd tui && $(GOLANGCI_LINT) run ./...
 
 fmt:
 	$(GOLANGCI_LINT) fmt ./...
+	cd tui && $(GOLANGCI_LINT) fmt ./...
 
 vet:
 	go vet ./...
+	cd tui && go vet ./...
 
 tidy:
 	go mod tidy
+	cd tui && go mod tidy
 
 check: vet lint test
 
