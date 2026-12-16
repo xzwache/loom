@@ -25,17 +25,15 @@ type login struct {
 }
 
 func newLogin(e env) (login, error) {
-	files := config.DefaultPaths(app.UserDirs(e.getenv).User, e.workdir)
-	cfg, err := config.Read(files, e.getenv)
+	l := login{files: config.DefaultPaths(app.UserDirs(e.getenv).User, e.workdir), getenv: e.getenv}
+	// A broken project config must not lock anyone out of signing in or out.
+	cfg, err := config.Read([]config.File{{Path: l.userFile(), User: true}}, e.getenv)
 	if err != nil {
 		return login{}, err
 	}
-	return login{
-		providers: newProviders(cfg, &provider.Secrets{}, e),
-		models:    cfg.ModelsByProvider(),
-		files:     files,
-		getenv:    e.getenv,
-	}, nil
+	l.providers = newProviders(cfg, &provider.Secrets{}, e)
+	l.models = cfg.ModelsByProvider()
+	return l, nil
 }
 
 func runLogin(ctx context.Context, args []string, e env) int {
@@ -219,18 +217,20 @@ func (l login) askDefaultModel(ctx context.Context, p provider.Provider, termina
 		}
 	}
 	terminal.Say("loom starts with " + describeModel(model) + ".")
-	return l.warnOverride(terminal)
+	l.warnOverride(terminal)
+	return nil
 }
 
-func (l login) warnOverride(terminal provider.Terminal) error {
+// warnOverride runs after the model is saved, so a broken project config is
+// told, not returned as a failed login.
+func (l login) warnOverride(terminal provider.Terminal) {
 	override, err := config.ModelOverride(l.files, l.getenv)
-	if err != nil {
-		return err
-	}
-	if override != "" {
+	switch {
+	case err != nil:
+		terminal.Say("Could not check whether a project config sets a model too: " + err.Error())
+	case override != "":
 		terminal.Say("But not here: " + override + " sets a model too, and wins.")
 	}
-	return nil
 }
 
 func (l login) userFile() string {

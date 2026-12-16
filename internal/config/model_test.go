@@ -203,6 +203,20 @@ func TestSetModelFollowsASymlinkAndKeepsTheMode(t *testing.T) {
 	}
 }
 
+func TestSetModelRefusesALinkToAMissingFile(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "config.json")
+	if err := os.Symlink(filepath.Join(dir, "missing.json"), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetModel(link, llm.ModelRef{ID: "m"}); err == nil || !strings.Contains(err.Error(), "link to a missing file") {
+		t.Errorf("SetModel error = %v, want the missing link target named", err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("config.json = %v, %v; want it to stay a link", info, err)
+	}
+}
+
 func TestModelOverride(t *testing.T) {
 	dir := t.TempDir()
 	user := File{Path: writeFile(t, dir, "user.json", `{"model": "u"}`), User: true}

@@ -1,9 +1,11 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"testing"
@@ -83,6 +85,25 @@ func TestFileStorePermissions(t *testing.T) {
 	info, err := os.Stat(filepath.Join(dir, s.ID+".json"))
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("session file mode = %v, %v; want 0600", info.Mode(), err)
+	}
+}
+
+func TestFileStoreSaveLeavesOnlyTheSessionAndLogsNothing(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	dir := t.TempDir()
+	s := New(time.Now(), "/w", llm.ModelRef{Provider: "p", ID: "m"})
+	if err := NewFileStore(dir).Save(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != s.ID+".json" {
+		t.Errorf("folder = %v, %v; want only %s.json", entries, err, s.ID)
+	}
+	if logged.Len() > 0 {
+		t.Errorf("Save logged %q, want nothing", logged.String())
 	}
 }
 
