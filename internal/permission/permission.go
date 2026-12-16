@@ -20,11 +20,11 @@ import (
 )
 
 type Settings struct {
-	Mode  Mode       `json:"mode"`
-	Allow []string   `json:"allow"`
-	Ask   []string   `json:"ask"`
-	Deny  []string   `json:"deny"`
-	Floor FloorRules `json:"floor"`
+	Mode       Mode       `json:"mode"`
+	Allow      []string   `json:"allow"`
+	Ask        []string   `json:"ask"`
+	Deny       []string   `json:"deny"`
+	HardLimits HardLimits `json:"hard_limits"`
 }
 
 type Policy struct {
@@ -41,18 +41,18 @@ type Policy struct {
 func New(s Settings, dir, home string) (*Policy, error) {
 	mode, modeErr := parseMode(s.Mode)
 	rules, rulesErr := newRuleSet(s)
-	floor, floorErr := newFloor(s.Floor)
-	if err := errors.Join(modeErr, rulesErr, floorErr); err != nil {
+	limits, limitsErr := newHardLimits(s.HardLimits)
+	if err := errors.Join(modeErr, rulesErr, limitsErr); err != nil {
 		return nil, err
 	}
 
 	p := &Policy{mode: mode, rules: rules}
 	ws := newWorkspace(dir, home)
 	p.guards = map[string]ToolGuard{
-		tool.Bash:  bashGuard{policy: p, floor: floor, ws: ws},
-		tool.Read:  fileGuard{policy: p, floor: floor, ws: ws, tool: tool.Read, access: ReadOnly},
-		tool.Edit:  fileGuard{policy: p, floor: floor, ws: ws, tool: tool.Edit, access: Edits},
-		tool.Write: fileGuard{policy: p, floor: floor, ws: ws, tool: tool.Write, access: Edits},
+		tool.Bash:  bashGuard{policy: p, limits: limits, ws: ws},
+		tool.Read:  fileGuard{policy: p, limits: limits, ws: ws, tool: tool.Read, access: ReadOnly},
+		tool.Edit:  fileGuard{policy: p, limits: limits, ws: ws, tool: tool.Edit, access: Edits},
+		tool.Write: fileGuard{policy: p, limits: limits, ws: ws, tool: tool.Write, access: Edits},
 		tool.Glob:  plainGuard{policy: p, tool: tool.Glob, access: ReadOnly},
 		// These change only loom's own state. A subagent's own tool calls
 		// are checked like any other.
@@ -117,7 +117,7 @@ func (p *Policy) guard(name string) ToolGuard {
 //     for;
 //  5. the mode's fallback for this access, or ask.
 //
-// The floor is not here: guards check it first, and nothing overrides it.
+// The hard limits are not here: guards check them first, and nothing overrides them.
 func (p *Policy) evaluate(tool string, access Access, t target) Verdict {
 	spec := modes[p.Mode()]
 	if r, ok := p.rules.deny.first(tool, t.fitsSome); ok {

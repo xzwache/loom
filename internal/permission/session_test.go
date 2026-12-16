@@ -38,7 +38,7 @@ func TestSessionRules(t *testing.T) {
 		{name: "expansion", tool: "bash", input: bash("$TOOL run")},
 		{name: "assignment", tool: "bash", input: bash("FOO=1 make")},
 		{name: "unparseable", tool: "bash", input: bash("echo 'open")},
-		{name: "floor", tool: "bash", input: bash("rm -rf /")},
+		{name: "hard limits", tool: "bash", input: bash("rm -rf /")},
 		{name: "edit in a directory", tool: "edit", input: file("internal/llm/x.go"), want: []string{"Edit(/internal/llm/**)"}},
 		{name: "write at the root", tool: "write", input: file("main.go"), want: []string{"Write(/main.go)"}},
 		{name: "glob characters in the path", tool: "edit", input: file("a[1]/x.go")},

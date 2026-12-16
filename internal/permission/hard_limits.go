@@ -12,10 +12,10 @@ import (
 	"strings"
 )
 
-//go:embed floor_rules.json
-var builtinFloorRules []byte
+//go:embed hard_limits.json
+var builtinHardLimits []byte
 
-type FloorRules struct {
+type HardLimits struct {
 	BlockedCommands []BlockedCommand `json:"blocked_commands,omitempty"`
 	// ProtectedPaths may not be deleted with rm -r.
 	ProtectedPaths []string `json:"protected_paths,omitempty"`
@@ -33,7 +33,7 @@ type BlockedCommand struct {
 	Reason  string `json:"reason"`
 }
 
-type floor struct {
+type hardLimits struct {
 	blocked   []blockedCommand
 	protected map[string]bool
 	devices   []string
@@ -47,41 +47,41 @@ type blockedCommand struct {
 
 var forkBomb = regexp.MustCompile(`(\w+|:)\s*\(\s*\)\s*\{[^}]*(\w+|:)\s*\|\s*(\w+|:)\s*&`)
 
-func newFloor(extra FloorRules) (*floor, error) {
-	var rules FloorRules
-	if err := json.Unmarshal(builtinFloorRules, &rules); err != nil {
-		return nil, fmt.Errorf("built-in floor rules: %w", err)
+func newHardLimits(extra HardLimits) (*hardLimits, error) {
+	var rules HardLimits
+	if err := json.Unmarshal(builtinHardLimits, &rules); err != nil {
+		return nil, fmt.Errorf("built-in hard limits: %w", err)
 	}
-	f := &floor{protected: map[string]bool{}}
+	limits := &hardLimits{protected: map[string]bool{}}
 	for _, b := range slices.Concat(rules.BlockedCommands, extra.BlockedCommands) {
 		if strings.TrimSpace(b.Command) == "" {
-			return nil, errors.New("floor rule with an empty command")
+			return nil, errors.New("hard limit with an empty command")
 		}
 		reason := b.Reason
 		if reason == "" {
-			reason = "matches floor rule " + b.Command
+			reason = "matches hard limit " + b.Command
 		}
-		f.blocked = append(f.blocked, blockedCommand{pattern: commandPattern(b.Command), reason: reason})
+		limits.blocked = append(limits.blocked, blockedCommand{pattern: commandPattern(b.Command), reason: reason})
 	}
 	for _, p := range slices.Concat(rules.ProtectedPaths, extra.ProtectedPaths) {
-		f.protected[p] = true
+		limits.protected[p] = true
 	}
-	f.devices = slices.Concat(rules.DevicePrefixes, extra.DevicePrefixes)
+	limits.devices = slices.Concat(rules.DevicePrefixes, extra.DevicePrefixes)
 	for _, dir := range extra.PrivateDirs {
 		dir = filepath.Clean(dir)
-		f.private = append(f.private, filepath.ToSlash(dir), filepath.ToSlash(realPath(dir)))
+		limits.private = append(limits.private, filepath.ToSlash(dir), filepath.ToSlash(realPath(dir)))
 	}
-	return f, nil
+	return limits, nil
 }
 
 // check returns why src must never run, or "" when it may.
-func (f *floor) check(src string, cmds []command) string {
+func (limits *hardLimits) check(src string, cmds []command) string {
 	if forkBomb.MatchString(src) {
 		return "fork bomb"
 	}
 	for _, c := range cmds {
 		for _, t := range c.writes {
-			if f.isDevice(t) {
+			if limits.isDevice(t) {
 				return "writes to a disk device"
 			}
 		}
@@ -90,16 +90,16 @@ func (f *floor) check(src string, cmds []command) string {
 			continue
 		}
 		text := strings.Join(words, " ")
-		for _, b := range f.blocked {
+		for _, b := range limits.blocked {
 			if b.pattern.MatchString(text) {
 				return b.reason
 			}
 		}
 		name, args := words[0], words[1:]
 		switch {
-		case name == "rm" && recursive(args) && f.anyProtected(args):
+		case name == "rm" && recursive(args) && limits.anyProtected(args):
 			return "recursive delete of a protected directory"
-		case name == "dd" && f.anyDevice(args):
+		case name == "dd" && limits.anyDevice(args):
 			return "writes to a disk device"
 		}
 	}
@@ -132,29 +132,29 @@ func recursive(args []string) bool {
 	return false
 }
 
-func (f *floor) anyProtected(args []string) bool {
+func (limits *hardLimits) anyProtected(args []string) bool {
 	for _, a := range args {
 		if strings.HasPrefix(a, "-") {
 			continue
 		}
-		if f.protected[a] || (strings.HasPrefix(a, "/") && f.protected[path.Clean(a)]) {
+		if limits.protected[a] || (strings.HasPrefix(a, "/") && limits.protected[path.Clean(a)]) {
 			return true
 		}
 	}
 	return false
 }
 
-func (f *floor) anyDevice(args []string) bool {
+func (limits *hardLimits) anyDevice(args []string) bool {
 	for _, a := range args {
-		if target, ok := strings.CutPrefix(a, "of="); ok && f.isDevice(target) {
+		if target, ok := strings.CutPrefix(a, "of="); ok && limits.isDevice(target) {
 			return true
 		}
 	}
 	return false
 }
 
-func (f *floor) isDevice(target string) bool {
-	for _, p := range f.devices {
+func (limits *hardLimits) isDevice(target string) bool {
+	for _, p := range limits.devices {
 		if strings.HasPrefix(target, p) {
 			return true
 		}

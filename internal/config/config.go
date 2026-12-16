@@ -72,7 +72,7 @@ type Config struct {
 	// ChildEnv hides secrets from bash, hooks and MCP servers. Hide adds up
 	// across files; Pass may be set only in the user config.
 	ChildEnv childenv.Filter `json:"child_env"`
-	// Permission lists and floor rules add up across files; the last file that
+	// Permission lists and hard limits add up across files; the last file that
 	// sets mode wins.
 	Permissions permission.Settings `json:"permissions"`
 	// Hooks from every file run; a file adds to the hooks of the files before it.
@@ -228,7 +228,7 @@ func mergeFile(cfg *Config, f File) error {
 	before, hooksBefore, modelsBefore := cfg.Permissions, cfg.Hooks, cfg.Models
 	cfg.Hooks, cfg.Models = nil, nil
 	cfg.Permissions.Allow, cfg.Permissions.Ask, cfg.Permissions.Deny = nil, nil, nil
-	cfg.Permissions.Floor = permission.FloorRules{}
+	cfg.Permissions.HardLimits = permission.HardLimits{}
 	trusted, envBefore := cfg.MCP.EnabledProjectServers, cfg.ChildEnv
 	cfg.MCP.EnabledProjectServers, cfg.ChildEnv = nil, childenv.Filter{}
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -261,10 +261,10 @@ func mergeFile(cfg *Config, f File) error {
 	cfg.Permissions.Allow = slices.Concat(before.Allow, cfg.Permissions.Allow)
 	cfg.Permissions.Ask = slices.Concat(before.Ask, cfg.Permissions.Ask)
 	cfg.Permissions.Deny = slices.Concat(before.Deny, cfg.Permissions.Deny)
-	cfg.Permissions.Floor = permission.FloorRules{
-		BlockedCommands: slices.Concat(before.Floor.BlockedCommands, cfg.Permissions.Floor.BlockedCommands),
-		ProtectedPaths:  slices.Concat(before.Floor.ProtectedPaths, cfg.Permissions.Floor.ProtectedPaths),
-		DevicePrefixes:  slices.Concat(before.Floor.DevicePrefixes, cfg.Permissions.Floor.DevicePrefixes),
+	cfg.Permissions.HardLimits = permission.HardLimits{
+		BlockedCommands: slices.Concat(before.HardLimits.BlockedCommands, cfg.Permissions.HardLimits.BlockedCommands),
+		ProtectedPaths:  slices.Concat(before.HardLimits.ProtectedPaths, cfg.Permissions.HardLimits.ProtectedPaths),
+		DevicePrefixes:  slices.Concat(before.HardLimits.DevicePrefixes, cfg.Permissions.HardLimits.DevicePrefixes),
 	}
 	for name, matchers := range hooksBefore {
 		if cfg.Hooks == nil {

@@ -172,7 +172,7 @@ func (b *builder) addHooks(context.Context) error {
 		return err
 	}
 	settings := b.cfg.Permissions
-	settings.Floor.PrivateDirs = []string{provider.CredentialsDir(b.opts.Dirs.State)}
+	settings.HardLimits.PrivateDirs = []string{provider.CredentialsDir(b.opts.Dirs.State)}
 	policy, err := permission.New(settings, b.ws.Dir(), b.opts.Dirs.Home)
 	if err != nil {
 		return err

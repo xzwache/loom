@@ -27,7 +27,7 @@ const (
 // ModeSpec is what a mode does to each kind of access.
 type ModeSpec struct {
 	// Override answers before ask and allow rules; only deny rules and the
-	// floor come first.
+	// hard limits come first.
 	Override map[Access]Verdict
 	// Fallback answers when no rule matches; a missing entry asks.
 	Fallback map[Access]Verdict

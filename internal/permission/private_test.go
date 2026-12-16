@@ -9,7 +9,7 @@ import (
 	"github.com/xzwache/loom/internal/hook"
 )
 
-func TestFloorKeepsFileToolsOutOfPrivateDirs(t *testing.T) {
+func TestHardLimitsKeepFileToolsOutOfPrivateDirs(t *testing.T) {
 	home := t.TempDir()
 	state := filepath.Join(home, ".local", "state", "loom")
 	private := filepath.Join(state, "credentials")
@@ -20,9 +20,9 @@ func TestFloorKeepsFileToolsOutOfPrivateDirs(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy, err := New(Settings{
-		Mode:  ModeBypass,
-		Allow: []string{"Read", "Edit", "Write"},
-		Floor: FloorRules{PrivateDirs: []string{private}},
+		Mode:       ModeBypass,
+		Allow:      []string{"Read", "Edit", "Write"},
+		HardLimits: HardLimits{PrivateDirs: []string{private}},
 	}, home, home)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestFloorKeepsFileToolsOutOfPrivateDirs(t *testing.T) {
 				t.Errorf("%s %s = %+v, want %s", tool, tt.path, got, tt.want)
 			}
 			if tt.want == hook.Deny && !strings.Contains(got.Reason, "never allowed") {
-				t.Errorf("%s %s reason = %q, want the floor", tool, tt.path, got.Reason)
+				t.Errorf("%s %s reason = %q, want the hard limits", tool, tt.path, got.Reason)
 			}
 		}
 	}
@@ -115,9 +115,9 @@ func TestNoShellCommandMayNameAPrivateDir(t *testing.T) {
 	}
 	for _, tt := range tests {
 		policy, err := New(Settings{
-			Mode:  ModeBypass,
-			Allow: []string{"Bash"},
-			Floor: FloorRules{PrivateDirs: []string{private}},
+			Mode:       ModeBypass,
+			Allow:      []string{"Bash"},
+			HardLimits: HardLimits{PrivateDirs: []string{private}},
 		}, tt.dir, home)
 		if err != nil {
 			t.Fatal(err)

@@ -11,7 +11,7 @@ import (
 // Write(spec) rules match the file's path.
 type fileGuard struct {
 	policy *Policy
-	floor  *floor
+	limits *hardLimits
 	ws     workspace
 	tool   string
 	access Access
@@ -25,7 +25,7 @@ func (g fileGuard) Decide(input json.RawMessage) Verdict {
 		return denied(err.Error())
 	}
 	file := g.ws.file(in.Path)
-	if g.floor.isPrivate(file) {
+	if g.limits.isPrivate(file) {
 		return denied("never allowed: " + privateReason)
 	}
 	return g.policy.evaluate(g.tool, g.access, file)
