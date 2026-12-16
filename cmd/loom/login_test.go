@@ -124,6 +124,21 @@ func TestLoginWarnsWhenAnotherModelWins(t *testing.T) {
 	}
 }
 
+func TestABrokenProjectConfigDoesNotStopLoginAndLogout(t *testing.T) {
+	ctx := context.Background()
+	te := newLoginEnv(t, map[string]string{}, "sk-a", "1", "y")
+	writeFile(t, filepath.Join(te.workdir, ".loom", "config.json"), `{"model": `)
+	if code := run(ctx, []string{"login", "anthropic"}, te.env); code != exitOK {
+		t.Fatalf("login = %d; stderr: %s", code, te.stderr)
+	}
+	if output := te.terminal.Output.String(); !strings.Contains(output, "Could not check whether a project config sets a model too") {
+		t.Errorf("output lacks the broken project config:\n%s", output)
+	}
+	if code := run(ctx, []string{"logout", "anthropic"}, te.env); code != exitOK {
+		t.Fatalf("logout = %d; stderr: %s", code, te.stderr)
+	}
+}
+
 func TestLoginErrors(t *testing.T) {
 	tests := []struct {
 		name       string

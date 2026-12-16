@@ -6,12 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/xzwache/loom/internal/atomicfile"
 )
 
 type MemoryStore struct {
@@ -67,8 +68,6 @@ func (s *FileStore) Load(_ context.Context, id string) (Session, error) {
 	return s.read(filepath.Join(s.dir, id+".json"))
 }
 
-// Save writes to a temporary file and renames it, so a crash never leaves a
-// half-written session.
 func (s *FileStore) Save(_ context.Context, c Session) error {
 	if !validID.MatchString(c.ID) {
 		return fmt.Errorf("invalid session id %q", c.ID)
@@ -82,29 +81,10 @@ func (s *FileStore) Save(_ context.Context, c Session) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return fmt.Errorf("save session: %w", err)
 	}
-	tmp, err := os.CreateTemp(s.dir, c.ID+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("save session: %w", err)
-	}
-	defer s.removeFile(tmp.Name())
-
-	_, err = tmp.Write(data)
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return fmt.Errorf("save session: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(s.dir, c.ID+".json")); err != nil {
+	if err := atomicfile.Write(filepath.Join(s.dir, c.ID+".json"), data, 0o600); err != nil {
 		return fmt.Errorf("save session: %w", err)
 	}
 	return nil
-}
-
-func (s *FileStore) removeFile(name string) {
-	if err := os.Remove(name); err != nil {
-		log.Printf("failed to remove file %q: %v", name, err)
-	}
 }
 
 func (s *FileStore) List(context.Context) ([]Session, error) {

@@ -205,8 +205,11 @@ func ModelOverride(files []File, getenv func(string) string) (string, error) {
 func SetModel(path string, model llm.ModelRef) error {
 	// People link their config to a dotfiles repository: change the file the
 	// link points to, not the link.
-	if target, err := filepath.EvalSymlinks(path); err == nil {
+	target, err := filepath.EvalSymlinks(path)
+	if err == nil {
 		path = target
+	} else if info, lstatErr := os.Lstat(path); lstatErr == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("save config: %s is a link to a missing file: %w", path, err)
 	}
 	mode := fs.FileMode(0o600)
 	data, err := os.ReadFile(path) //nolint:gosec // G304: config paths are chosen by the user on purpose

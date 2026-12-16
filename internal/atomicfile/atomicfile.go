@@ -1,5 +1,6 @@
-// Package atomicfile replaces files in one step, so a reader or a crash
-// never sees half a file.
+// Package atomicfile replaces files in one step, so a reader or a crashed
+// loom never sees half a file. It does not sync to disk: after a power loss
+// the file may be empty or old.
 package atomicfile
 
 import (
