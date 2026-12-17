@@ -1,4 +1,4 @@
-package app
+package chat
 
 import (
 	"encoding/json"
@@ -78,6 +78,9 @@ func (m Model) statusLine() string {
 	parts := []string{m.status.agent, m.status.model, m.status.mode}
 	if m.status.size > 0 {
 		parts = append(parts, fmt.Sprintf("context %s/%s", tokens(m.status.used), tokens(m.status.size)))
+	}
+	if m.status.tokens > 0 {
+		parts = append(parts, "tokens "+tokens(m.status.tokens))
 	}
 	if m.status.cost != nil {
 		parts = append(parts, fmt.Sprintf("%.2f %s", m.status.cost.Amount, m.status.cost.Currency))

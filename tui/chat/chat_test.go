@@ -1,4 +1,4 @@
-package app
+package chat
 
 import (
 	"context"
@@ -18,15 +18,15 @@ import (
 // harness drives a Model the way Bubble Tea does, reading the agent's events
 // itself instead of through waitForEvent.
 type harness struct {
-	t       *testing.T
-	session *agent.Session
-	model   Model
+	t          *testing.T
+	connection *agent.Connection
+	model      Model
 }
 
 func start(t *testing.T, scripted *agenttest.Agent) *harness {
 	t.Helper()
-	session := agenttest.Connect(t, scripted)
-	h := &harness{t: t, session: session, model: New(session)}
+	connection := agenttest.Connect(t, scripted)
+	h := &harness{t: t, connection: connection, model: New(connection)}
 	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	return h
 }
@@ -57,7 +57,10 @@ func (h *harness) prompt(text string) {
 func (h *harness) next() agent.Event {
 	h.t.Helper()
 	select {
-	case event := <-h.session.Events():
+	case event, ok := <-h.connection.Events():
+		if !ok {
+			h.t.Fatal("events closed")
+		}
 		h.update(event)
 		return event
 	case <-time.After(5 * time.Second):
@@ -240,6 +243,44 @@ func TestPromptsTypedDuringATurnAreQueued(t *testing.T) {
 	}
 }
 
+func TestNoticesAreShown(t *testing.T) {
+	h := start(t, &agenttest.Agent{Turn: func(ctx context.Context, turn agenttest.Turn) sdk.StopReason {
+		turn.Notify(ctx, "_dev.loom/notice", map[string]any{"kind": "budget", "message": "90% used"})
+		return sdk.StopReasonEndTurn
+	}})
+
+	h.prompt("go")
+	h.untilTurnDone()
+
+	if diff := cmp.Diff([]string{"user:go", "notice:budget: 90% used"}, h.texts()); diff != "" {
+		t.Errorf("blocks (-want +got):\n%s", diff)
+	}
+}
+
+// When the agent goes away mid-turn, the SDK fails the prompt at once, so a
+// TurnDone with an error may come before or after Disconnected, or not at all.
+func TestAnAgentThatExitsMidTurnIsShown(t *testing.T) {
+	h := start(t, &agenttest.Agent{Turn: func(_ context.Context, turn agenttest.Turn) sdk.StopReason {
+		turn.Hangup()
+		return sdk.StopReasonEndTurn
+	}})
+
+	h.prompt("go")
+	for {
+		if _, gone := h.next().(agent.Disconnected); gone {
+			break
+		}
+	}
+
+	texts := h.texts()
+	if last := texts[len(texts)-1]; !strings.HasPrefix(last, "notice:The agent has exited.") {
+		t.Errorf("last block = %q, want the exit notice", last)
+	}
+	if h.model.busy || !h.model.gone {
+		t.Errorf("busy %v, gone %v; want not busy and gone", h.model.busy, h.model.gone)
+	}
+}
+
 func TestStatusLineShowsModelModeAndContext(t *testing.T) {
 	models := sdk.SessionConfigSelectOptionsUngrouped{{Value: "anthropic/claude-haiku-5-5", Name: "claude-haiku-5-5"}}
 	model := sdk.NewSessionConfigOptionSelect("anthropic/claude-haiku-5-5", sdk.SessionConfigSelectOptions{Ungrouped: &models})
@@ -249,10 +290,13 @@ func TestStatusLineShowsModelModeAndContext(t *testing.T) {
 	mode.Select.Id, mode.Select.Name, mode.Select.Category = "mode", "Mode", sdk.Ptr(sdk.SessionConfigOptionCategoryMode)
 
 	h := start(t, &agenttest.Agent{
-		Name:    "loom",
-		Options: []sdk.SessionConfigOption{model, mode},
+		Name:          "loom",
+		ConfigOptions: []sdk.SessionConfigOption{model, mode},
 		Turn: func(ctx context.Context, turn agenttest.Turn) sdk.StopReason {
-			turn.Send(ctx, sdk.SessionUpdate{UsageUpdate: &sdk.SessionUsageUpdate{Used: 1500, Size: 200000}})
+			turn.Send(ctx, sdk.SessionUpdate{UsageUpdate: &sdk.SessionUsageUpdate{
+				Used: 1500, Size: 200000,
+				Meta: map[string]any{"dev.loom/usage": map[string]any{"input_tokens": 40000, "output_tokens": 2500}},
+			}})
 			return sdk.StopReasonEndTurn
 		},
 	})
@@ -260,7 +304,7 @@ func TestStatusLineShowsModelModeAndContext(t *testing.T) {
 	h.untilTurnDone()
 
 	status := ansi.Strip(h.model.statusLine())
-	for _, want := range []string{"loom", "claude-haiku-5-5", "Default", "context 1.5k/200k"} {
+	for _, want := range []string{"loom", "claude-haiku-5-5", "Default", "context 1.5k/200k", "tokens 42k"} {
 		if !strings.Contains(status, want) {
 			t.Errorf("status line %q does not contain %q", status, want)
 		}

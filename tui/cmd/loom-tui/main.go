@@ -13,12 +13,18 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/xzwache/loom/tui/agent"
-	"github.com/xzwache/loom/tui/app"
+	"github.com/xzwache/loom/tui/chat"
 )
 
-const startTimeout = 30 * time.Second
+// version is set at build time (see the Makefile).
+var version = "dev"
+
+// startTimeout is longer than loom's default MCP startup timeout (30s), which
+// a new session may spend waiting for slow servers.
+const startTimeout = 2 * time.Minute
 
 func main() {
 	if err := run(); err != nil {
@@ -33,6 +39,9 @@ func run() error {
 	logPath := flag.String("log", filepath.Join(os.TempDir(), "loom-tui.log"), "where the TUI's log and the agent's stderr go")
 	flag.Parse()
 
+	if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
+		return errors.New("loom-tui needs a terminal; for scripts, use `loom -p`")
+	}
 	if *workdir == "" {
 		current, err := os.Getwd()
 		if err != nil {
@@ -51,12 +60,15 @@ func run() error {
 	defer logFile.Close()
 	log := slog.New(slog.NewTextHandler(logFile, nil))
 
+	fmt.Fprintf(os.Stderr, "Starting %s…\n", *command)
 	ctx, stop := context.WithTimeout(context.Background(), startTimeout)
 	defer stop()
-	session, err := agent.Start(ctx, strings.Fields(*command), absolute, logFile, log)
+	connection, err := agent.Start(ctx, strings.Fields(*command), agent.Options{
+		Workdir: absolute, Version: version, Stderr: logFile, Log: log,
+	})
 	if err != nil {
-		return fmt.Errorf("%w (the agent's output is in %s)", err, *logPath)
+		return fmt.Errorf("%w\n(the agent's whole output is in %s)", err, *logPath)
 	}
-	_, runErr := tea.NewProgram(app.New(session)).Run()
-	return errors.Join(runErr, session.Close())
+	_, runErr := tea.NewProgram(chat.New(connection)).Run()
+	return errors.Join(runErr, connection.Close())
 }
