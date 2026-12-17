@@ -1,4 +1,4 @@
-package app
+package chat
 
 import (
 	"context"
@@ -28,16 +28,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m, command = m.key(msg)
 	case agent.Update:
 		m.apply(msg.SessionUpdate)
-		command = waitForEvent(m.session)
+		command = waitForEvent(m.connection)
 	case agent.PermissionAsked:
 		m.asked = append(m.asked, msg)
-		command = waitForEvent(m.session)
+		command = waitForEvent(m.connection)
 	case agent.TurnDone:
 		m = m.turnDone(msg)
-		command = waitForEvent(m.session)
+		command = waitForEvent(m.connection)
+	case agent.Notice:
+		m.notice(msg.Kind + ": " + msg.Message)
+		command = waitForEvent(m.connection)
 	case agent.Disconnected:
 		m.gone, m.busy, m.asked = true, false, nil
-		m.notice("The agent has exited. Ctrl+C quits.")
+		text := "The agent has exited. Ctrl+C quits."
+		if msg.Stderr != "" {
+			text += "\nIt wrote:\n" + msg.Stderr
+		}
+		m.notice(text)
 	case cancelFailed:
 		m.notice("cancel not sent: " + msg.err.Error())
 	default:
@@ -108,11 +115,11 @@ func (m Model) answer(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 }
 
 func (m Model) cancel() tea.Cmd {
-	session := m.session
+	connection := m.connection
 	return func() tea.Msg {
 		ctx, stop := context.WithTimeout(context.Background(), cancelTimeout)
 		defer stop()
-		if err := session.Cancel(ctx); err != nil {
+		if err := connection.Cancel(ctx); err != nil {
 			return cancelFailed{err}
 		}
 		return nil
@@ -122,7 +129,7 @@ func (m Model) cancel() tea.Cmd {
 func (m Model) send(text string) Model {
 	m.blocks = append(m.blocks, textBlock{userText, text})
 	m.busy = true
-	m.session.Send(text)
+	m.connection.Send(text)
 	return m
 }
 
@@ -164,14 +171,25 @@ func (m *Model) apply(update sdk.SessionUpdate) {
 	case update.ToolCallUpdate != nil:
 		m.toolUpdate(*update.ToolCallUpdate)
 	case update.UsageUpdate != nil:
-		m.status.used, m.status.size = update.UsageUpdate.Used, update.UsageUpdate.Size
-		if update.UsageUpdate.Cost != nil {
-			m.status.cost = update.UsageUpdate.Cost
-		}
+		m.usage(*update.UsageUpdate)
 	case update.CurrentModeUpdate != nil:
 		m.status.setMode(update.CurrentModeUpdate.CurrentModeId)
 	case update.ConfigOptionUpdate != nil:
 		m.status.setOptions(update.ConfigOptionUpdate.ConfigOptions)
+	}
+}
+
+func (m *Model) usage(update sdk.SessionUsageUpdate) {
+	m.status.used, m.status.size = update.Used, update.Size
+	if update.Cost != nil {
+		m.status.cost = update.Cost
+	}
+	session, found, err := agent.SessionUsage(update)
+	switch {
+	case err != nil:
+		m.notice("session usage not read: " + err.Error())
+	case found:
+		m.status.tokens = session.Total()
 	}
 }
 

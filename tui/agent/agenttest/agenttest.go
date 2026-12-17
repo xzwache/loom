@@ -1,7 +1,8 @@
-// Package agenttest runs a scripted ACP agent over pipes, so the TUI can be
-// tested without a real agent:
+// Package agenttest runs a scripted ACP agent, so the TUI can be tested
+// without a real agent: on pipes in the test's process (Connect), or as a
+// process of its own (Serve):
 //
-//	session := agenttest.Connect(t, &agenttest.Agent{Turn: func(ctx context.Context, turn agenttest.Turn) sdk.StopReason {
+//	connection := agenttest.Connect(t, &agenttest.Agent{Turn: func(ctx context.Context, turn agenttest.Turn) sdk.StopReason {
 //		turn.Say(ctx, "hello")
 //		return sdk.StopReasonEndTurn
 //	}})
@@ -13,23 +14,35 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/xzwache/loom/tui/agent"
 )
 
-// Agent answers every prompt by running Turn. Name and Options are what it
-// says when a session opens.
+// Agent answers every prompt by running Turn. Name and ConfigOptions are what
+// it says when a session opens; Opening are updates it sends before it
+// answers session/new, as loom does with its commands.
 type Agent struct {
-	Name    string
-	Options []sdk.SessionConfigOption
-	Turn    func(ctx context.Context, turn Turn) sdk.StopReason
+	Name          string
+	ConfigOptions []sdk.SessionConfigOption
+	Opening       []sdk.SessionUpdate
+	Turn          func(ctx context.Context, turn Turn) sdk.StopReason
 
+	// Serve sets connection and hangup, then closes ready: the SDK may call
+	// handlers before it has them.
+	ready      chan struct{}
 	connection *sdk.AgentSideConnection
+	hangup     func()
 
 	mu      sync.Mutex
 	prompts []string
+}
+
+func (a *Agent) peer() *sdk.AgentSideConnection {
+	<-a.ready
+	return a.connection
 }
 
 const SessionID sdk.SessionId = "session-1"
@@ -41,41 +54,63 @@ type Turn struct {
 }
 
 func (t Turn) Send(ctx context.Context, update sdk.SessionUpdate) {
-	_ = t.agent.connection.SessionUpdate(ctx, sdk.SessionNotification{SessionId: SessionID, Update: update})
+	_ = t.agent.peer().SessionUpdate(ctx, sdk.SessionNotification{SessionId: SessionID, Update: update})
 }
 
 func (t Turn) Say(ctx context.Context, text string) { t.Send(ctx, sdk.UpdateAgentMessageText(text)) }
 
+// Notify sends one of loom's extension notifications, such as
+// "_dev.loom/notice".
+func (t Turn) Notify(ctx context.Context, method string, params map[string]any) {
+	_ = t.agent.peer().NotifyExtension(ctx, method, params)
+}
+
 // Ask requests permission with the given options and returns the outcome.
 func (t Turn) Ask(ctx context.Context, call sdk.ToolCallUpdate, options ...sdk.PermissionOption) (sdk.RequestPermissionOutcome, error) {
-	response, err := t.agent.connection.RequestPermission(ctx, sdk.RequestPermissionRequest{SessionId: SessionID, ToolCall: call, Options: options})
+	response, err := t.agent.peer().RequestPermission(ctx, sdk.RequestPermissionRequest{SessionId: SessionID, ToolCall: call, Options: options})
 	return response.Outcome, err
 }
 
-// Connect opens a session with a on pipes. The session closes with the test.
-func Connect(t *testing.T, a *Agent) *agent.Session {
+// Hangup closes the agent's output, as an agent that crashes does.
+func (t Turn) Hangup() {
+	<-t.agent.ready
+	t.agent.hangup()
+}
+
+const connectTimeout = 5 * time.Second
+
+// Connect opens a session with a on pipes. The connection closes with the
+// test.
+func Connect(t *testing.T, a *Agent) *agent.Connection {
 	t.Helper()
 	agentIn, clientOut := io.Pipe()
 	clientIn, agentOut := io.Pipe()
-	log := slog.New(slog.DiscardHandler)
-	a.connection = sdk.NewAgentSideConnection(server{a}, agentOut, agentIn)
-	a.connection.SetLogger(log)
-	// Like a process that exits when its stdin closes.
-	go func() {
-		<-a.connection.Done()
-		_ = agentOut.Close()
-	}()
+	go Serve(a, agentIn, agentOut)
 
-	session, err := agent.Connect(t.Context(), clientOut, clientIn, "/work", log)
+	ctx, cancel := context.WithTimeout(t.Context(), connectTimeout)
+	defer cancel()
+	connection, err := agent.Connect(ctx, clientOut, clientIn, agent.Options{Workdir: "/work", Version: "test"})
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := session.Close(); err != nil {
+		if err := connection.Close(); err != nil {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	return session
+	return connection
+}
+
+// Serve answers ACP on in and out until the client goes away, then closes
+// out, like a process that exits when its input closes.
+func Serve(a *Agent, in io.Reader, out io.WriteCloser) {
+	a.ready = make(chan struct{})
+	connection := sdk.NewAgentSideConnection(server{a}, out, in)
+	connection.SetLogger(slog.New(slog.DiscardHandler))
+	a.connection, a.hangup = connection, func() { _ = out.Close() }
+	close(a.ready)
+	<-connection.Done()
+	_ = out.Close()
 }
 
 // Prompts are the prompts the agent got, in order.
@@ -98,8 +133,12 @@ func (s server) Initialize(context.Context, sdk.InitializeRequest) (sdk.Initiali
 	}, nil
 }
 
-func (s server) NewSession(context.Context, sdk.NewSessionRequest) (sdk.NewSessionResponse, error) {
-	return sdk.NewSessionResponse{SessionId: SessionID, ConfigOptions: s.agent.Options}, nil
+func (s server) NewSession(ctx context.Context, _ sdk.NewSessionRequest) (sdk.NewSessionResponse, error) {
+	turn := Turn{agent: s.agent}
+	for _, update := range s.agent.Opening {
+		turn.Send(ctx, update)
+	}
+	return sdk.NewSessionResponse{SessionId: SessionID, ConfigOptions: s.agent.ConfigOptions}, nil
 }
 
 func (s server) Prompt(ctx context.Context, request sdk.PromptRequest) (sdk.PromptResponse, error) {

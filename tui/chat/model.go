@@ -1,10 +1,10 @@
-// Package app is the Bubble Tea program of the TUI: a transcript of the
+// Package chat is the Bubble Tea program of the TUI: a transcript of the
 // session, an input box, an approval prompt and a status line, over one
-// agent.Session.
+// agent.Connection.
 //
 // Events from the agent come in as messages, one at a time: waitForEvent reads
-// one from the session and is started again after each.
-package app
+// one from the connection and is started again after each.
+package chat
 
 import (
 	"charm.land/bubbles/v2/key"
@@ -17,7 +17,7 @@ import (
 )
 
 type Model struct {
-	session *agent.Session
+	connection *agent.Connection
 
 	blocks []block
 	tools  map[sdk.ToolCallId]*toolBlock
@@ -48,12 +48,14 @@ type status struct {
 	modes []sdk.SessionMode
 	// used and size are the context window, as the agent reports it.
 	used, size int
-	cost       *sdk.Cost
+	// tokens is the whole session's, subagents included; only loom sends it.
+	tokens int
+	cost   *sdk.Cost
 }
 
 const inputHeight = 3
 
-func New(session *agent.Session) Model {
+func New(connection *agent.Connection) Model {
 	input := textarea.New()
 	input.Placeholder = "Ask anything. Enter sends, Alt+Enter adds a line."
 	input.ShowLineNumbers = false
@@ -62,26 +64,33 @@ func New(session *agent.Session) Model {
 	input.Focus()
 
 	model := Model{
-		session:    session,
+		connection: connection,
 		tools:      map[sdk.ToolCallId]*toolBlock{},
 		input:      input,
 		transcript: viewport.New(),
-		status:     status{agent: session.Name},
+		status:     status{agent: connection.Name},
 	}
-	model.status.setOptions(session.Options)
-	if session.Modes != nil {
-		model.status.modes = session.Modes.AvailableModes
-		model.status.setMode(session.Modes.CurrentModeId)
+	model.status.setOptions(connection.ConfigOptions)
+	if connection.Modes != nil {
+		model.status.modes = connection.Modes.AvailableModes
+		model.status.setMode(connection.Modes.CurrentModeId)
 	}
 	return model
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, waitForEvent(m.session))
+	return tea.Batch(textarea.Blink, waitForEvent(m.connection))
 }
 
-func waitForEvent(session *agent.Session) tea.Cmd {
-	return func() tea.Msg { return <-session.Events() }
+// waitForEvent gives nothing once the events end, after Disconnected.
+func waitForEvent(connection *agent.Connection) tea.Cmd {
+	return func() tea.Msg {
+		event, ok := <-connection.Events()
+		if !ok {
+			return nil
+		}
+		return event
+	}
 }
 
 // setOptions reads the model and mode from the agent's config options.

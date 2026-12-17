@@ -10,7 +10,7 @@ all: check build
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/loom ./cmd/loom
-	cd tui && go build -o ../bin/loom-tui ./cmd/loom-tui
+	cd tui && go build -ldflags "$(LDFLAGS)" -o ../bin/loom-tui ./cmd/loom-tui
 
 test:
 	go test -race ./...

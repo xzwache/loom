@@ -8,22 +8,25 @@ import (
 )
 
 // client answers the agent's requests by turning them into events.
-type client struct{ session *Session }
+type client struct{ connection *Connection }
 
-var _ sdk.Client = client{}
+var (
+	_ sdk.Client                 = client{}
+	_ sdk.ExtensionMethodHandler = client{}
+)
 
 func (c client) SessionUpdate(_ context.Context, notification sdk.SessionNotification) error {
-	c.session.post(Update{notification.Update})
+	c.connection.post(Update{notification.Update})
 	return nil
 }
 
-// RequestPermission waits for the user. A closed session or a request the
+// RequestPermission waits for the user. A closed connection or a request the
 // agent withdrew counts as cancelled, as ACP asks.
 func (c client) RequestPermission(ctx context.Context, request sdk.RequestPermissionRequest) (sdk.RequestPermissionResponse, error) {
 	cancelled := sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeCancelled()}
 	// Size 1, so the UI never blocks on an answer nobody waits for anymore.
 	answerChannel := make(chan sdk.RequestPermissionOutcome, 1)
-	if !c.session.post(PermissionAsked{Request: request, answer: answerChannel}) {
+	if !c.connection.post(PermissionAsked{Request: request, answer: answerChannel}) {
 		return cancelled, nil
 	}
 	select {
@@ -31,7 +34,7 @@ func (c client) RequestPermission(ctx context.Context, request sdk.RequestPermis
 		return sdk.RequestPermissionResponse{Outcome: outcome}, nil
 	case <-ctx.Done():
 		return cancelled, nil
-	case <-c.session.closed:
+	case <-c.connection.closed:
 		return cancelled, nil
 	}
 }
